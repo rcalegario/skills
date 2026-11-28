@@ -1,4 +1,4 @@
-"""commands.py - the edits of each task.py command: journal, new, decide, supersede, validate, close, consolidate.
+"""commands.py - the edits of each task.py command: journal, new, decide, supersede, drop, validate, close, consolidate.
 
 Each command edits only the lines it owns (comments and order stay), through the repo's lib/yamledit, and
 returns the line task.py prints; a Refusal is printed as an ERROR. The sync and the check that follow every
@@ -67,21 +67,46 @@ def cmd_new_decision(root, a):
               ("born_from", split_refs(a.born_from)), ("discuss_with", split_refs(a.discuss_with)),
               ("question", a.question)]
     if a.requirement:
-        link_requirement(root, a.requirement, ident)
+        link_requirements(root, a.requirement, rooted_by(ident))
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="") as fh:
         fh.write("".join(l for k, v in fields for l in ye.render(k, v)))
     return "%s %s" % (ident, os.path.relpath(path, root))
 
 
-def link_requirement(root, req, decision):
+def rooted_by(decision):
+    """The link that makes `decision` a requirement's root: (key, value, key it goes after)."""
+    return lambda req: ("decision", decision, "text")
+
+
+def proven_by(validation):
+    """The link that adds `validation` to a requirement's validations, once: (key, value, key it goes after)."""
+    def link(req):
+        current = [str(v) for v in req.get("validations") or []]
+        if validation not in current:
+            current.append(validation)
+        return "validations", "[%s]" % ", ".join(current), "decision"
+    return link
+
+
+def link_requirements(root, reqs, link):
+    """Write on each requirement of the comma list `reqs` the (key, value, after) that link(requirement) returns.
+
+    Every requirement is found once, before acs.yaml is written, so an unknown one leaves the file as it was."""
     path = os.path.join(root, "acs.yaml")
     lines = ye.read_lines(path)
-    blocks = ye.item_blocks(lines, "id", req)
-    if len(blocks) != 1:
-        raise Refusal("requirement %s is not defined in acs.yaml" % req)
-    start, end, indent = blocks[0]
-    ye.set_key(lines, start, end, indent, "decision", decision, after="text")
+    by_id = {r.get("id"): r for item in (yamlio.load(path, []) or []) if isinstance(item, dict)
+             for r in item.get("requirements") or [] if isinstance(r, dict)}
+    found = []
+    for req in dict.fromkeys(split_refs(reqs)):
+        blocks = ye.item_blocks(lines, "id", req)
+        if len(blocks) != 1 or req not in by_id:
+            raise Refusal("requirement %s is not defined in acs.yaml" % req)
+        found.append((blocks[0], by_id[req]))
+    # last block first, so an edit that changes the line count leaves the earlier blocks where they were
+    for (start, end, indent), req in sorted(found, key=lambda f: f[0][0], reverse=True):
+        key, value, after = link(req)
+        ye.set_key(lines, start, end, indent, key, value, after=after)
     ye.write_lines(path, lines, lambda d: True)
 
 
@@ -91,7 +116,11 @@ def cmd_new_validation(root, a):
     fields = [("id", ident), ("title", a.title), ("status", "pending"), ("date", None), ("where", a.where),
               ("depends_on", []), ("how", a.how), ("expected", a.expected), ("evidence", ""), ("attachments", [])]
     if a.decides:
+        if a.requirement:
+            raise Refusal("a spike proves no requirement: drop --requirement or --decides")
         fields.insert(6, ("decides", split_refs(a.decides)))
+    if a.requirement:
+        link_requirements(root, a.requirement, proven_by(ident))
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="") as fh:
         fh.write("".join(l for k, v in fields for l in ye.render(k, v)))
@@ -129,10 +158,45 @@ def cmd_supersede(root, a):
         ye.put(lines, "superseded_by", a.new, after="born_from")
 
     if not yamlio.load(old, {}).get("decision"):
-        raise Refusal("%s has no decision to supersede; drop it instead" % a.old)
+        raise Refusal("%s has no decision to supersede; drop it with `task.py drop`" % a.old)
     ye.edit(old, None, old_change, lambda d: d.get("superseded_by") == a.new)
     ye.edit(new, None, lambda lines: ye.put(lines, "supersedes", a.old, after="born_from"), lambda d: d.get("supersedes") == a.old)
     return "%s superseded by %s" % (a.old, a.new)
+
+
+def cmd_drop(root, a, active_children):
+    """Set a decision dropped: the question no longer exists. Its reason replaces `why`.
+    `active_children(root)` is derive.py's {decision: its active children}, passed in by task.py."""
+    path = find_file(root, "decisions", a.id)
+    current = yamlio.load(path, {}).get("status")
+    if current in ("superseded", "dropped"):
+        raise Refusal("%s is already %s" % (a.id, current))
+    children = sorted(active_children(root).get(a.id, []), key=lambda d: int(d.split("-")[1]))
+    if children:
+        raise Refusal("%s has active children %s; drop or re-parent them first" % (a.id, ", ".join(children)))
+
+    def change(lines):
+        ye.put(lines, "status", "dropped")
+        ye.put(lines, "date", yamlio.today(), after="status")
+        has_decision = any(l.startswith("decision:") for l in lines)
+        ye.put(lines, "why", a.why, after="decision" if has_decision else "question")
+
+    ye.edit(path, None, change, lambda d: d.get("status") == "dropped")
+    return "%s dropped" % a.id
+
+
+EVIDENCE = "validations/evidence/"
+
+
+def evidence_name(root, given):
+    """The bare name an attachment is recorded as; refused unless it is a file right in validations/evidence/."""
+    name = given
+    for prefix in (EVIDENCE, EVIDENCE.replace("/", "\\")):
+        if name.startswith(prefix):
+            name = name[len(prefix):]
+    if "/" in name or "\\" in name or name in ("", ".", "..") or not os.path.isfile(os.path.join(root, EVIDENCE, name)):
+        raise Refusal("attachment %s is not in %s; write it there first" % (name, EVIDENCE))
+    return name
 
 
 def cmd_validate(root, a):
@@ -141,14 +205,15 @@ def cmd_validate(root, a):
         raise Refusal("%s is dropped: what it proved left the task" % a.id)
     if a.status in ("passed", "failed") and not (a.evidence or yamlio.load(path, {}).get("evidence", "").strip()):
         raise Refusal("%s needs --evidence: date, environment and output of the run" % a.status)
+    attachments = [evidence_name(root, f) for f in a.attach or []]
 
     def change(lines):
         ye.put(lines, "status", a.status)
         ye.put(lines, "date", yamlio.today(), after="status")
         if a.evidence:
             ye.put(lines, "evidence", a.evidence)
-        if a.attach:
-            ye.put(lines, "attachments", list(a.attach))
+        if attachments:
+            ye.put(lines, "attachments", attachments)
 
     ye.edit(path, None, change, lambda d: d.get("status") == a.status)
     return "%s %s" % (a.id, a.status)

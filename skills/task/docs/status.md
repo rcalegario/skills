@@ -1,0 +1,24 @@
+# Status
+
+For maintainers: what the `task` scripts do on their own. Agents follow `../reference/format.md`; this file explains the behaviour behind it.
+
+Every entity with a status shows it in its own file. Two kinds:
+
+- **Derived** (requirement, item, roadmap feature and milestone): the status follows from the entities below it. It is written by `task.py sync` (which every `task.py` command runs after its own edit) or by `flow.py`; `status.py` fails when the written status differs from the computed one, and when it is missing. A feature and its tasks also follow what lies below them, but `flow.py` moves them through its own commands and `status.py` does not check them.
+- **Recorded** (decision, validation, pending item, check): a person's act changes it, through the `task.py` or `flow.py` command that owns it, which refuses a move the machine does not allow.
+
+## Requirement status
+
+| Status | When |
+|---|---|
+| `discovery` | no decision, more than one, or no validation |
+| `deciding` | some decision in the tree is not `decided` |
+| `decided` | tree all `decided`; some decision with `needs_code` (default true) has no `/flow` feature, or one not `done` |
+| `built` | every needed feature `done`; some validation has not `passed` |
+| `concluded` | every validation of the requirement `passed` |
+
+What each requirement still misses follows its status: `discovery` the missing root decision or validation; `deciding` each decision of its tree not `decided` (with `discuss_with` and the spikes it awaits); `decided` each decision needing code with no feature, and each linked feature not `done`; `built` each validation not `passed`. `status.py` prints it in the **Missing** column and in `--json`.
+
+## Folder layout
+
+`checks.py` (`check_layout`) fails a folder not named `YYYY-MM-DD-HHMM-<slug>`, a README with more than one `main: true`, and a folder whose parent is not the main repo. A README with no `main` is the old layout (`tasks/<slug>/`): it only warns, so old tasks keep working.

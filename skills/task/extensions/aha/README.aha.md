@@ -3,10 +3,7 @@ id: <YYYY-MM-DD-HHMM>-<aha-id-lowercase>
 title: "<title>"
 link: <Aha link to the record>
 feature: <Aha link to the parent feature>
-status_at_source: <status in Aha when read>
-estimate: <hours>
 comments_read_until: null   # timestamp of the newest Aha comment already read
-owner: <name>
 repos:
   - name: <repo>
     origin: <path of the main checkout>

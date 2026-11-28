@@ -3,11 +3,12 @@
 
 Usage:
     python task.py [task-dir] journal --type T --text TEXT [--refs D-01,V-02]
-    python task.py [task-dir] new decision SLUG --title T --question Q [--born-from D-01] [--requirement AC-1.1] [--discuss-with me]
-    python task.py [task-dir] new validation SLUG --title T --how H --expected E [--where W] [--decides D-01]
+    python task.py [task-dir] new decision SLUG --title T --question Q [--born-from D-01] [--requirement AC-1.1,AC-2.1] [--discuss-with me]
+    python task.py [task-dir] new validation SLUG --title T --how H --expected E [--where W] [--requirement AC-1.1,AC-2.1 | --decides D-01]
     python task.py [task-dir] new pending --with WHO --action A [--refs D-01]
     python task.py [task-dir] decide D-nn --decision TEXT --why TEXT [--proposed] [--pr-note TEXT]
     python task.py [task-dir] supersede D-old D-new
+    python task.py [task-dir] drop D-nn --why TEXT
     python task.py [task-dir] validate V-nn --status passed|failed|dropped [--evidence TEXT] [--attach FILE]
     python task.py [task-dir] close P-n [--status done|dropped] [--link URL]
     python task.py [task-dir] consolidate
@@ -48,15 +49,27 @@ def cmd_consolidate(root, a):
     return commands.cmd_consolidate(root, a, status.sources_digest)
 
 
+def cmd_drop(root, a):
+    """drop with derive.py's active children, from a load of the task before the edit."""
+    return commands.cmd_drop(root, a, lambda r: status.Task(r).derived.children())
+
+
 def cmd_new(root, a):
     return {"decision": commands.cmd_new_decision, "validation": commands.cmd_new_validation,
             "pending": commands.cmd_new_pending}[a.kind](root, a)
 
 
 # The edit each command makes before the load, the sync and the check.
-EDITS = {"journal": commands.cmd_journal, "new": cmd_new, "decide": commands.cmd_decide,
-         "supersede": commands.cmd_supersede, "validate": commands.cmd_validate, "close": commands.cmd_close,
-         "consolidate": cmd_consolidate}
+EDITS = {
+    "journal": commands.cmd_journal,
+    "new": cmd_new,
+    "decide": commands.cmd_decide,
+    "supersede": commands.cmd_supersede,
+    "drop": cmd_drop,
+    "validate": commands.cmd_validate,
+    "close": commands.cmd_close,
+    "consolidate": cmd_consolidate,
+}
 
 
 def build_parser():
@@ -80,7 +93,7 @@ def build_parser():
     d.add_argument("--title", required=True)
     d.add_argument("--question", required=True)
     d.add_argument("--born-from")
-    d.add_argument("--requirement", help="AC-n.m whose root decision this becomes")
+    d.add_argument("--requirement", help="AC-n.m list whose root decision this becomes")
     d.add_argument("--discuss-with")
     v = add("validation", new)
     v.add_argument("slug")
@@ -88,6 +101,7 @@ def build_parser():
     v.add_argument("--how", required=True)
     v.add_argument("--expected", required=True)
     v.add_argument("--where", default="clone")
+    v.add_argument("--requirement", help="AC-n.m list this validation proves")
     v.add_argument("--decides", help="makes it a spike that settles these decisions")
     p = add("pending", new)
     p.add_argument("--with", dest="who", required=True)
@@ -103,6 +117,9 @@ def build_parser():
     su = add("supersede")
     su.add_argument("old")
     su.add_argument("new")
+    dr = add("drop")
+    dr.add_argument("id")
+    dr.add_argument("--why", required=True, help="why the question no longer exists")
     va = add("validate")
     va.add_argument("id")
     va.add_argument("--status", required=True, choices=("passed", "failed", "dropped"))

@@ -3,7 +3,7 @@ and the status and blockers of each requirement and item, each computed once per
 
 A Derived works on the entries status.Task loaded (one model, D-01 in the task that built it) and fails
 nothing: the checks in status.py report what is wrong, worded and ordered as before. The rules are the
-ones in ../reference/format.md, Status. Loaded by status.py by its file path as `task_derive`.
+ones in ../docs/status.md. Loaded by status.py by its file path as `task_derive`.
 
 Each value is kept for the life of the Derived, which holds the entries as loaded: a folder that changed
 needs a new status.Task (and so a new Derived), never a change to the entries it was built from.
@@ -155,7 +155,7 @@ class Derived:
         return self._once(("req_status",) + req_key(req), lambda: self.compute_req_status(req))
 
     def compute_req_status(self, req):
-        """The status of a requirement by format.md, Status (req_status keeps it per load)."""
+        """The status of a requirement by docs/status.md (req_status keeps it per load)."""
         tree = self.req_tree().get(req.get("id"), [])
         vals = as_list(req.get("validations"))
         if len(root_ids(req)) != 1 or not vals or not tree:

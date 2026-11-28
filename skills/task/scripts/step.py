@@ -1,7 +1,7 @@
 """step.py - the /task step to take next, and who it waits on.
 
 step() reads the status.Task facade it is given after its checks ran, and returns the first bar not
-met in the order of ../reference/format.md, Step. unproven() is the one rule for an item the PR may
+met in the order of ../docs/step.md. unproven() is the one rule for an item the PR may
 not leave silent: the review step and the pr gate (gates.py) both read it. Loaded by status.py by
 its file path as `task_step`.
 """
@@ -18,7 +18,7 @@ from lib.yamlio import as_list  # noqa: E402
 task_brief = modules.load(os.path.join(HERE, "brief.py"), "task_brief")
 task_derive = modules.load(os.path.join(HERE, "derive.py"), "task_derive")
 
-# Steps whose next action is always the user's, whoever its blockers wait on (format.md, Step).
+# Steps whose next action is always the user's, whoever its blockers wait on (docs/step.md).
 ALWAYS_YOURS = ("consolidate", "plan", "build", "pr", "finish")
 
 
@@ -62,7 +62,7 @@ def item_waits(task, ident, in_pending):
 
 
 def step(task):
-    """The /task step to take next: the first bar not met, in the order of format.md, Step.
+    """The /task step to take next: the first bar not met, in the order of docs/step.md.
 
     Besides the reason the CLI prints, it returns the entities holding the step as data
     (blockers: {id, kind, state, waiting}) and whether the next action is the user's (your_turn);

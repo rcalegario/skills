@@ -1,6 +1,6 @@
 """brief.py - what brief.md summarises and the blocks a script writes into it.
 
-The sources digest (one hash per group of sources, format.md, Files, brief.md) and the generated blocks:
+The sources digest (one hash per group of sources, docs/brief.md) and the generated blocks:
 how a block is found (status.py reads it, task.py writes it) and what each one holds. Loaded by status.py
 by its file path as `task_brief`; status.py keeps these names for task.py and the tests.
 """
@@ -69,7 +69,7 @@ def _decision_fields(model):
 
 
 def sources_digest(source):
-    """One short hash per group of sources a brief summarises (format.md, Files, brief.md): context, acs, decisions.
+    """One short hash per group of sources a brief summarises (docs/brief.md, Brief sources): context, acs, decisions.
 
     `source` is the task folder, or the task_model.Model already loaded from it."""
     model = source if isinstance(source, task_model.Model) else task_model.Model(source)

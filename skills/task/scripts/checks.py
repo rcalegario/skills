@@ -100,7 +100,7 @@ def check_lists(task):
 
 
 def check_brief_blocks(task):
-    """Each generated block of brief.md is the one its sources give (format.md, brief.md)."""
+    """Each generated block of brief.md is the one its sources give (docs/brief.md)."""
     path = task.path("brief.md")
     if not os.path.isfile(path):
         return

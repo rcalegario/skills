@@ -1,0 +1,26 @@
+# plan and build
+
+1. Run `status.py --gate plan`. Open decisions block: go back to **decide**. Proposed decisions pass, and appear in BRIEF-4.
+2. Read `~/.claude/skills/flow/SKILL.md` (the router) and follow its `steps/roadmap.md` and `steps/spec.md` with the specs inside the task folder (`spec.md` and `feature.yaml` per feature): every `flow.py` call takes `--root <worktree> --specs <task>/.specs`.
+3. Milestones come from BRIEF-3 Path. A feature's `spec.md` cites the decisions and context it builds on (`see D-23`) instead of restating them. Create each feature with `flow.py new <id> --title T --size S|M|L --roadmap F1.1 --repo <repo> --decisions D-23,D-24 --validations V-01,V-08`, which writes its `feature.yaml` with a `repo:` (a name from the README's `repos:`) and a `story:` block naming the decisions it implements and the validations that prove it, shaped like:
+
+   ```yaml
+   repo: ponto-api
+   story:
+     decisions: [D-23, D-24]
+     validations: [V-01, V-08]
+   ```
+
+   A roadmap feature whose decision waits on a spike names it in `decisions:` in `roadmap.yaml`, so the gate holds it before its spec exists. Its goal states the outcome; the path comes from the spike.
+
+4. Before the SPEC of each feature, run `status.py --gate spec --feature <id>`. A failure on a spike sends the task to **spike**; other features may be spec'd and built meanwhile.
+5. Validations that need a real environment (a VM, a clone, a sibling story) stay in `validations/` and are not `/flow` tasks.
+
+Build each feature with `/flow` BUILD (`steps/build.md`), with the same `--root` and `--specs`, after `status.py --gate spec --feature <id>` passes. Run `task.py journal` for each feature that reaches `done`, and commit the task folder.
+
+## Where to open Claude for the build
+
+- **In the home**, naming the task (`/task <slug>`): for decide, consolidate, plan and review, or to see every task.
+- **In a worktree**, for the build when the repo's hooks and settings matter: `cd <task>/repos/<repo> && claude --add-dir ../..` (or `/add-dir ../..` mid-session). The home's `CLAUDE.md` loads on its own from the parent folders; `--add-dir` lets you edit the task folder.
+
+Either way `/task <slug>` resumes the same way, and task-folder commits go to the home with `git -C <home>`.

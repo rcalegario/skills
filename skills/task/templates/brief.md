@@ -2,7 +2,7 @@
 code: BRIEF
 title: "<slug> brief"
 date: YYYY-MM-DD
-sources: {}   # written by `task.py consolidate`; one hash per group, see format.md, Brief sources
+sources: {}   # written by `task.py consolidate`; one hash per group, see docs/brief.md, Brief sources
 ---
 
 # <slug> brief

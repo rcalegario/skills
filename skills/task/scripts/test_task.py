@@ -103,6 +103,63 @@ def test_new_decision_for_a_requirement_becomes_its_root(folder):
     assert load(folder, "decisions/D-02-second.yaml")["born_from"] == []
 
 
+TWO_REQS = ACS + "    - id: AC-1.2\n      text: \"second thing\"\n"
+
+
+def test_new_decision_roots_several_requirements(folder):
+    write(folder, "acs.yaml", TWO_REQS + "      validations: [V-01]\n"
+          "    - id: AC-1.3\n      text: \"third thing\"\n      validations: [V-01]\n")
+    assert run(folder, "new", "decision", "both", "--title", "Both", "--question", "How?",
+               "--requirement", "AC-1.2,AC-1.3") == 0
+    reqs = load(folder, "acs.yaml")[0]["requirements"]
+    assert [r.get("decision") for r in reqs] == ["D-01", "D-02", "D-02"]
+
+
+def test_new_validation_proves_several_requirements(folder):
+    write(folder, "acs.yaml", TWO_REQS + "      decision: D-01\n")
+    assert run(folder, "new", "validation", "both", "--title", "Both", "--how", "Look",
+               "--expected", "Seen", "--requirement", "AC-1.1,AC-1.2") == 0
+    reqs = load(folder, "acs.yaml")[0]["requirements"]
+    assert [r["validations"] for r in reqs] == [["V-01", "V-02"], ["V-02"]]
+    assert run(folder, "new", "validation", "again", "--title", "Again", "--how", "Look",
+               "--expected", "Seen", "--requirement", "AC-1.2,AC-1.2") == 0
+    assert load(folder, "acs.yaml")[0]["requirements"][1]["validations"] == ["V-02", "V-03"]
+
+
+def test_new_validation_extends_a_block_list(folder):
+    write(folder, "acs.yaml", ACS.replace("validations: [V-01]", "validations:\n        - V-01"))
+    assert "        - V-01\n" in text(folder, "acs.yaml")
+    assert run(folder, "new", "validation", "more", "--title", "More", "--how", "Look",
+               "--expected", "Seen", "--requirement", "AC-1.1") == 0
+    assert load(folder, "acs.yaml")[0]["requirements"][0]["validations"] == ["V-01", "V-02"]
+
+
+@pytest.mark.parametrize("kind", ["decision", "validation"])
+def test_unknown_requirement_writes_nothing(folder, capsys, kind):
+    write(folder, "acs.yaml", TWO_REQS)
+    before = text(folder, "acs.yaml")
+    extra = ["--question", "How?"] if kind == "decision" else ["--how", "Look", "--expected", "Seen"]
+    assert run(folder, "new", kind, "x", "--title", "X", *extra, "--requirement", "AC-1.2,AC-9.9") == 1
+    assert "requirement AC-9.9 is not defined in acs.yaml" in capsys.readouterr().out
+    assert text(folder, "acs.yaml") == before
+    assert not list(folder.glob("decisions/D-02-*")) and not list(folder.glob("validations/V-02-*"))
+
+
+def test_spike_with_requirement_is_refused(folder, capsys):
+    write(folder, "decisions/D-02-name.yaml", D02)
+    assert run(folder, "new", "validation", "lock", "--title", "Lock", "--how", "Try", "--expected", "Fails",
+               "--decides", "D-02", "--requirement", "AC-1.1") == 1
+    assert "a spike proves no requirement" in capsys.readouterr().out
+    assert not list(folder.glob("validations/V-02-*"))
+
+
+def test_router_names_requirement_lists():
+    rows = router_section("Writing the files")
+    for command in ("new decision", "new validation"):
+        row = next(line for line in rows.splitlines() if "task.py <task> %s " % command in line)
+        assert "--requirement AC-1.1,AC-2.1" in row, "the router's `%s` row shows no requirement list" % command
+
+
 def test_new_validation_with_decides_is_a_spike(folder):
     write(folder, "decisions/D-02-name.yaml", D02)
     assert run(folder, "new", "validation", "lock", "--title", "Lock holds", "--how", "Try two clones",
@@ -139,6 +196,53 @@ def test_supersede_links_both_decisions(folder):
     assert str(old["date"]) == TODAY
 
 
+def test_supersede_without_a_decision_points_at_drop(folder, capsys):
+    write(folder, "decisions/D-02-name.yaml", D02)
+    run(folder, "new", "decision", "name-v2", "--title", "Name v2", "--question", "Again?", "--born-from", "D-01")
+    capsys.readouterr()
+    assert run(folder, "supersede", "D-02", "D-03") == 1
+    assert "ERROR: D-02 has no decision to supersede; drop it with `task.py drop`" in capsys.readouterr().out
+
+
+def test_drop_records_status_date_and_reason(folder):
+    write(folder, "decisions/D-02-name.yaml", D02)
+    before = text(folder, "decisions/D-02-name.yaml")
+    assert run(folder, "drop", "D-02", "--why", "- The name comes from the fleet now.") == 0
+    d = load(folder, "decisions/D-02-name.yaml")
+    assert (d["status"], str(d["date"])) == ("dropped", TODAY)
+    assert d["why"].strip() == "- The name comes from the fleet now."
+    kept = [l for l in before.splitlines() if not l.startswith(("status:", "date:", "why:"))]
+    assert [l for l in text(folder, "decisions/D-02-name.yaml").splitlines() if l in kept] == kept
+    run(folder, "new", "decision", "lock", "--title", "Lock", "--question", "Lock?", "--born-from", "D-01")
+    run(folder, "decide", "D-03", "--decision", "Lock it", "--why", "- Safe.")
+    assert run(folder, "drop", "D-03", "--why", "- No lock needed.") == 0
+    d = load(folder, "decisions/D-03-lock.yaml")
+    assert (d["status"], d["why"].strip(), d["decision"].strip()) == ("dropped", "- No lock needed.", "Lock it")
+
+
+@pytest.mark.parametrize("state", ["superseded", "dropped"])
+def test_drop_refuses_a_superseded_or_dropped_decision(folder, capsys, state):
+    write(folder, "decisions/D-02-name.yaml", D02.replace("status: open", "status: %s" % state))
+    before = text(folder, "decisions/D-02-name.yaml")
+    assert run(folder, "drop", "D-02", "--why", "- x") == 1
+    assert "ERROR: D-02 is already %s" % state in capsys.readouterr().out
+    assert text(folder, "decisions/D-02-name.yaml") == before
+
+
+def test_drop_refuses_while_a_child_is_active(folder, capsys):
+    write(folder, "decisions/D-02-name.yaml", D02)
+    write(folder, "decisions/D-03-gone.yaml", D02.replace("D-02", "D-03").replace("status: open", "status: dropped"))
+    before = text(folder, "decisions/D-01-source.yaml")
+    assert run(folder, "drop", "D-01", "--why", "- x") == 1
+    assert "ERROR: D-01 has active children D-02; drop or re-parent them first" in capsys.readouterr().out
+    assert text(folder, "decisions/D-01-source.yaml") == before
+
+
+def test_drop_refuses_an_unknown_decision(folder, capsys):
+    assert run(folder, "drop", "D-09", "--why", "- x") == 1
+    assert "ERROR: D-09 is not defined in decisions/" in capsys.readouterr().out
+
+
 def test_validate_records_the_run(folder):
     write(folder, "validations/evidence/shot.png", "png")
     assert run(folder, "validate", "V-01", "--status", "passed", "--evidence", "Seen in vCenter.",
@@ -151,6 +255,35 @@ def test_validate_records_the_run(folder):
 def test_validate_passed_without_evidence_is_refused(folder):
     before = text(folder, "validations/V-01-published.yaml")
     assert run(folder, "validate", "V-01", "--status", "passed") == 1
+    assert text(folder, "validations/V-01-published.yaml") == before
+
+
+@pytest.mark.parametrize("prefix", ["validations/evidence/", "validations\\evidence\\"])
+def test_validate_strips_the_evidence_folder_from_an_attachment(folder, prefix):
+    write(folder, "validations/evidence/run.log", "ok")
+    assert run(folder, "validate", "V-01", "--status", "passed", "--evidence", "Seen.",
+               "--attach", prefix + "run.log") == 0
+    assert load(folder, "validations/V-01-published.yaml")["attachments"] == ["run.log"]
+
+
+def test_validate_refuses_an_attachment_missing_from_evidence(folder, capsys):
+    write(folder, "validations/evidence/run.log", "ok")
+    before = text(folder, "validations/V-01-published.yaml")
+    assert run(folder, "validate", "V-01", "--status", "passed", "--evidence", "Seen.",
+               "--attach", "run.log", "--attach", "validations/evidence/gone.md") == 1
+    assert "ERROR: attachment gone.md is not in validations/evidence/; write it there first" in capsys.readouterr().out
+    assert text(folder, "validations/V-01-published.yaml") == before
+
+
+@pytest.mark.parametrize("given, shown", [("sub/x.md", "sub/x.md"), ("../x.md", "../x.md"),
+                                          ("validations\\evidence\\sub\\x.md", "sub\\x.md")])
+def test_validate_refuses_an_attachment_with_a_path(folder, capsys, given, shown):
+    write(folder, "validations/evidence/sub/x.md", "ok")
+    write(folder, "validations/x.md", "ok")
+    before = text(folder, "validations/V-01-published.yaml")
+    assert run(folder, "validate", "V-01", "--status", "passed", "--evidence", "Seen.", "--attach", given) == 1
+    assert ("ERROR: attachment %s is not in validations/evidence/; write it there first" % shown
+            in capsys.readouterr().out)
     assert text(folder, "validations/V-01-published.yaml") == before
 
 
@@ -410,3 +543,77 @@ def test_sync_inserts_both_blocks_into_a_brief_with_neither(folder):
         (folder / "brief.md").write_bytes(bare.replace("\n", nl).encode("utf-8"))
         assert run(folder, "sync") == 0
         assert (folder / "brief.md").read_bytes().decode("utf-8") == want.replace("\n", nl)
+
+
+# The router (SKILL.md) names a file for every step and every command the scripts know.
+SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def router_section(heading):
+    """The lines of SKILL.md under `## <heading>`, up to the next `## ` heading."""
+    text = open(os.path.join(SKILL_DIR, "SKILL.md"), encoding="utf-8").read()
+    body = text.split("\n## %s\n" % heading, 1)[1]
+    return body.split("\n## ", 1)[0]
+
+
+def test_router_names_a_file_for_every_step():
+    import re
+    source = open(os.path.join(SKILL_DIR, "scripts", "step.py"), encoding="utf-8").read()
+    steps = (set(re.findall(r'at\("(\w+)"', source)) - {"done"}) | {"start", "resume"}
+    rows = dict(re.findall(r"^\| `(\w+)` \| `(steps/[\w.-]+)` \|", router_section("Steps"), re.M))
+    assert steps <= set(rows), "steps with no row in the router: %s" % sorted(steps - set(rows))
+    missing = sorted(f for f in set(rows.values()) if not os.path.isfile(os.path.join(SKILL_DIR, f)))
+    assert not missing, "the router names files that do not exist: %s" % missing
+
+
+def test_router_names_every_command_and_option():
+    import re
+    import argparse
+    spans = [s.replace("\\|", "|") for s in re.findall(r"`(task\.py <task> [^`]*)`", router_section("Writing the files"))]
+
+    def subcommands(parser):
+        return next((a.choices for a in parser._actions if isinstance(a, argparse._SubParsersAction)), {})
+
+    def options(parser):
+        return {o for a in parser._actions for o in a.option_strings if o not in ("-h", "--help")}
+
+    commands = {}
+    for name, parser in subcommands(task_cli.build_parser()).items():
+        kinds = subcommands(parser)
+        commands.update({"%s %s" % (name, k): p for k, p in kinds.items()} if kinds else {name: parser})
+    for command, parser in commands.items():
+        named = [s for s in spans if re.match(r"task\.py <task> %s(\s|$)" % re.escape(command), s)]
+        assert named, "the router names no `task.py <task> %s`" % command
+        absent = sorted(o for o in options(parser) if not any(o in s for s in named))
+        assert not absent, "the router's `%s` leaves out %s" % (command, absent)
+
+
+# The Aha extension only adds to the steps: it repeats no base rule and has a section per step.
+def aha_sections():
+    """{heading: body} of each `## ` section of extensions/aha/aha.md."""
+    from pathlib import Path
+    text = Path(SKILL_DIR, "extensions", "aha", "aha.md").read_text(encoding="utf-8")
+    return dict(part.split("\n", 1) for part in text.split("\n## ")[1:])
+
+
+def test_aha_extension_adds_no_ground_rules():
+    sections = aha_sections()
+    assert not [h for h in sections if h.lower().startswith("ground rules")], "aha.md repeats the base Ground rules"
+    lines = [line for line in sections["Recognising"].splitlines() if line.strip()]
+    assert len(lines) == 1, "Recognising holds more than the ask on a miss: %s" % lines
+    assert "<PREFIX>" not in lines[0], "Recognising repeats the id shape of SKILL.md Extensions"
+
+
+def test_aha_extension_sections_name_steps():
+    steps = {f[:-3] for f in os.listdir(os.path.join(SKILL_DIR, "steps")) if f.endswith(".md")}
+    stray = [h for h in aha_sections() if h.split()[0].lower() not in steps and h != "Recognising"]
+    assert not stray, "aha.md sections that name no step: %s" % stray
+
+
+def test_no_file_names_aha_comment():
+    """A story comment waiting on an answer is a pending item: no script knows an `aha_comment` kind."""
+    from pathlib import Path
+    named = [str(p.relative_to(SKILL_DIR)) for p in Path(SKILL_DIR).rglob("*")
+             if p.suffix in (".md", ".yaml", ".py") and p.name != "test_task.py"
+             and "aha_comment" in p.read_text(encoding="utf-8")]
+    assert not named, "files naming aha_comment: %s" % named

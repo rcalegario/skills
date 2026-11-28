@@ -1,5 +1,6 @@
 # journal.yaml - one note per relevant change, in date order. Old notes are never edited.
-# type: investigation | decision | correction | reorganization | pending | plan | validation | review
+# type: investigation | decision | consolidate | plan | build | validation | review | pending | correction | reorganization
+# (a guide: no script checks the type)
 
 - id: J-001
   date: YYYY-MM-DD
