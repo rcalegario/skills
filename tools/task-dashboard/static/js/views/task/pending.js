@@ -7,8 +7,7 @@ const byNumber = (a, b) => String(a.id).localeCompare(String(b.id), undefined, {
 function item(p, L) {
   return `<details class="entry" data-key="${esc(p.id)}"><summary><b>${esc(p.id)}</b>
       <span><b>${esc((p.with || []).join(", "))}</b> · ${esc(p.action)}</span> ${chip(p.status)}</summary>
-    ${fields(p, [["Action", "action"], ["Refs", "refs"], ["Opened", "date"], ["Closed", "closed"], ["Link", "link"],
-                 ["Comment", "aha_comment"]], L)}</details>`;
+    ${fields(p, [["Action", "action"], ["Refs", "refs"], ["Opened", "date"], ["Closed", "closed"], ["Link", "link"]], L)}</details>`;
 }
 
 export function render(d, L) {
