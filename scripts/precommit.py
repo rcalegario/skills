@@ -1,6 +1,7 @@
-"""Runs the tests a commit can affect, several suites at once. Started by .githooks/pre-commit.
+"""Runs the tests a commit can affect, several suites at once. Started by the affected-suites hook
+of .pre-commit-config.yaml.
 
-Usage: python scripts/precommit.py [--root DIR] < staged paths, one per line
+Usage: python scripts/precommit.py [--root DIR]   (the staged paths come from git diff --cached)
 
 Selection: scripts/ staged runs the scripts suite, a staged skill or tool runs its suite, a
 staged lib/<m>.py runs lib's test.cmd and the suites importing it, and any other staged lib/ file
@@ -24,6 +25,7 @@ from pathlib import Path
 SCRIPTS_CMD = ("uv run -q --no-project --with pytest --with pytest-xdist --with pyyaml"
                " python -m pytest -q -n auto scripts")
 DEFAULT_JOBS = 4
+GIT_ENV = ("GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE")
 LIB_MODULE = re.compile(r"^lib/(\w+)\.py$")
 # "skills", "task", "scripts" or skills/task/scripts: code loading another skill's scripts by path
 SCRIPTS_PATH = re.compile(r"""skills['"\s,/\\]+([\w-]+)['"\s,/\\]+scripts\b""")
@@ -38,6 +40,15 @@ def skill_test_cmds(root):
     if out.returncode != 0:
         raise SystemExit("pre-commit: skills.py test-cmds failed\n" + out.stdout + out.stderr)
     return json.loads(out.stdout)
+
+
+def staged_paths(root):
+    """The paths staged in the index git is committing (GIT_INDEX_FILE when a hook runs)."""
+    out = subprocess.run(["git", "-C", str(root), "diff", "--cached", "--name-only", "-z"],
+                         capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL)
+    if out.returncode != 0:
+        raise SystemExit("pre-commit: git diff --cached failed\n" + out.stderr)
+    return [p for p in out.stdout.split("\0") if p]
 
 
 def touched_folders(staged, area):
@@ -209,7 +220,8 @@ def pool_size():
 
 
 def suite_env(jobs):
-    env = dict(os.environ)
+    # Suites may run git in temp repos: keep them off the index being committed.
+    env = {k: v for k, v in os.environ.items() if k not in GIT_ENV}
     env.setdefault("PYTEST_XDIST_AUTO_NUM_WORKERS", str(max(1, (os.cpu_count() or 1) // jobs)))
     return env
 
@@ -218,8 +230,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", default=Path(__file__).resolve().parent.parent, type=Path)
     args = parser.parse_args(argv)
-    staged = [line.strip() for line in sys.stdin if line.strip()]
-    suites = select(args.root, staged, skill_test_cmds(args.root))
+    suites = select(args.root, staged_paths(args.root), skill_test_cmds(args.root))
     if not suites:
         return 0
     jobs = pool_size()

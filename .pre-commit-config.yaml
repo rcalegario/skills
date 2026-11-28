@@ -1,0 +1,47 @@
+# Commit checks, run by the pre-commit framework (https://pre-commit.com). Enable per clone: see SETUP.md.
+# The local, ruff and shellcheck hooks run on every commit, and again on the files a merge brings.
+# The text hygiene hooks run only at the merge (pre-merge-commit) and by hand (manual):
+# on a commit they cost about 21 s on Windows.
+default_install_hook_types: [pre-commit, pre-merge-commit]
+repos:
+  - repo: local
+    # Both hooks run once per commit with no file arguments: precommit.py reads the staged paths itself,
+    # since batches of arguments would split its suite selection.
+    hooks:
+      - id: skills-validate
+        name: skills.yaml check
+        entry: uv run -q --no-project --with pyyaml python scripts/skills.py --root . validate
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: affected-suites
+        name: tests of the touched scripts, skills, tools and lib
+        entry: uv run -q --no-project --with pyyaml python scripts/precommit.py --root .
+        language: system
+        pass_filenames: false
+        always_run: true
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: [--select, "F,E9,T10"]
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1-1
+    hooks:
+      - id: shellcheck
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        stages: [pre-merge-commit, manual]
+      - id: end-of-file-fixer
+        stages: [pre-merge-commit, manual]
+      - id: check-yaml
+        stages: [pre-merge-commit, manual]
+      - id: mixed-line-ending
+        args: [--fix=lf]
+        stages: [pre-merge-commit, manual]
+      - id: check-merge-conflict
+        stages: [pre-merge-commit, manual]
+      - id: check-added-large-files
+        stages: [pre-merge-commit, manual]

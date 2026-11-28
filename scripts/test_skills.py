@@ -6,7 +6,6 @@ import os
 import shutil
 import subprocess
 import sys
-import textwrap
 import threading
 import time
 
@@ -152,7 +151,7 @@ def test_test_cmds_prints_every_skill_as_json(tmp_path, run):
     assert json.loads(out.stdout) == {"alpha": "true", "beta": ""}
 
 
-HOOK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".githooks", "pre-commit")
+HOOK_CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".pre-commit-config.yaml")
 
 
 RUNNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "precommit.py")
@@ -167,17 +166,19 @@ def git(root, *args, env=None):
 
 @pytest.fixture(scope="session")
 def hooked_base(tmp_path_factory):
-    """A repository with this hook, skills.py and precommit.py, committed once for the session."""
+    """A repository with this hook config, skills.py and precommit.py, committed once for the session,
+    with the pre-commit framework installed as its hook."""
+    pre_commit = shutil.which("pre-commit")
+    assert pre_commit, "pre-commit is not on PATH: install it as SETUP.md says"
     root = make_repo(tmp_path_factory.mktemp("hooked"))
     (root / "scripts").mkdir()
     shutil.copy(SCRIPT, root / "scripts" / "skills.py")
     shutil.copy(RUNNER, root / "scripts" / "precommit.py")
-    (root / ".githooks").mkdir()
-    shutil.copy(HOOK, root / ".githooks" / "pre-commit")
-    os.chmod(root / ".githooks" / "pre-commit", 0o755)
+    shutil.copy(HOOK_CONFIG, root / ".pre-commit-config.yaml")
     write_credits(root)
     git(root, "init", "-q")
-    git(root, "config", "core.hooksPath", ".githooks")
+    installed = subprocess.run([pre_commit, "install"], cwd=root, capture_output=True, text=True)
+    assert installed.returncode == 0, installed.stdout + installed.stderr
     git(root, "add", ".")
     assert git(root, "commit", "-q", "--no-verify", "-m", "base").returncode == 0
     return root
@@ -201,6 +202,22 @@ def test_hook_blocks_a_failing_staged_suite(hooked):
 
 
 CMDS = {"alpha": "alpha suite", "beta": "beta suite"}
+
+
+def test_precommit_reads_the_staged_paths_from_the_index(hooked, monkeypatch):
+    """Staged alpha, unstaged beta, a stray path on stdin: only alpha's suite runs, and it runs
+    without the git variables a hook gets, so a suite's own git stays off the index being committed."""
+    (hooked / "skills" / "alpha" / "SKILL.md").write_text("# alpha v2\n")
+    (hooked / "skills" / "beta" / "SKILL.md").write_text("# beta v2\n")
+    git(hooked, "add", "skills/alpha/SKILL.md")
+    monkeypatch.setenv("GIT_INDEX_FILE", str(hooked / ".git" / "index"))
+    monkeypatch.setattr(sys, "stdin", io.StringIO("skills/beta/SKILL.md\n"))
+    monkeypatch.setattr(precommit, "skill_test_cmds", lambda root: CMDS)
+    ran = []
+    monkeypatch.setattr(precommit, "run_suite", lambda s, env: ran.append((s[0], env)) or (True, b""))
+    assert precommit.main(["--root", str(hooked)]) == 0
+    assert [name for name, _ in ran] == ["alpha"]
+    assert not {"GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE"} & set(ran[0][1])
 
 
 def suite_repo(tmp_path):
@@ -341,12 +358,12 @@ BOTH_SKILLS = ("skills/alpha/SKILL.md", "skills/beta/SKILL.md")
 
 def run_precommit(tmp_path, monkeypatch, capsys, staged, suite):
     """Runs precommit.main on the staged paths, each suite run by suite(name, env) -> (ok, output).
-    Gives the exit code and what it printed to stderr. The stub stands in for run_suite's sh -c and for
-    skill_test_cmds' skills.py process; the hooked commits below run both for real."""
+    Gives the exit code and what it printed to stderr. The stubs stand in for run_suite's sh -c,
+    skill_test_cmds' skills.py process and staged_paths' git; the hooked commits run them for real."""
     root = make_repo(tmp_path)
     monkeypatch.setattr(precommit, "skill_test_cmds", lambda root: CMDS)
     monkeypatch.setattr(precommit, "run_suite", lambda s, env: suite(s[0], env))
-    monkeypatch.setattr(sys, "stdin", io.StringIO("".join(p + "\n" for p in staged)))
+    monkeypatch.setattr(precommit, "staged_paths", lambda root: list(staged))
     code = precommit.main(["--root", str(root)])
     return code, capsys.readouterr().err
 
@@ -425,8 +442,9 @@ def test_hook_starts_uv_twice_whatever_the_skills(hooked, tmp_path):
     bin_dir.mkdir()
     python = sys.executable.replace("\\", "/")
     # Logs each start, then runs the command after `python` with this interpreter, which has pyyaml.
+    # pre-commit on Windows finds a shebang's interpreter only through /usr/bin/env.
     (bin_dir / "uv").write_text(
-        '#!/bin/sh\necho uv >> "%s"\nwhile [ "$1" != python ]; do shift; done\nshift\nexec "%s" "$@"\n'
+        '#!/usr/bin/env sh\necho uv >> "%s"\nwhile [ "$1" != python ]; do shift; done\nshift\nexec "%s" "$@"\n'
         % (str(log).replace("\\", "/"), python), newline="\n")
     os.chmod(bin_dir / "uv", 0o755)
     git(root, "add", ".")
@@ -443,6 +461,43 @@ def test_hook_blocks_an_invalid_manifest(hooked):
     out = git(hooked, "commit", "-q", "-m", "add delta")
     assert out.returncode != 0
     assert "delta" in out.stderr
+
+
+def commit_new_file(root, path, text, *flags):
+    (root / path).write_text(text, newline="\n")
+    git(root, "add", path)
+    out = git(root, "commit", "-q", *flags, "-m", "add " + path)
+    return out.returncode, out.stdout + out.stderr
+
+
+def test_hook_blocks_an_unused_import(hooked):
+    code, out = commit_new_file(hooked, "tool.py", "import os\n")
+    assert code != 0
+    assert "tool.py" in out and "F401" in out
+
+
+def test_hook_blocks_a_shellcheck_error(hooked):
+    code, out = commit_new_file(hooked, "run.sh", "#!/bin/sh\necho $1\n")
+    assert code != 0
+    assert "SC2086" in out
+
+
+def test_merge_hook_blocks_trailing_whitespace(hooked):
+    target = git(hooked, "branch", "--show-current").stdout.strip()
+    git(hooked, "checkout", "-q", "-b", "topic")
+    assert commit_new_file(hooked, "notes.md", "trailing   \n", "--no-verify")[0] == 0
+    git(hooked, "checkout", "-q", target)
+    before = git(hooked, "rev-parse", "HEAD").stdout
+    out = git(hooked, "merge", "--no-ff", "-m", "merge topic", "topic")
+    assert out.returncode != 0
+    assert "Not committing merge" in out.stdout + out.stderr
+    assert git(hooked, "rev-parse", "HEAD").stdout == before
+
+
+def test_commit_hook_skips_the_hygiene_hooks(hooked):
+    code, out = commit_new_file(hooked, "notes.md", "trailing   \n")
+    assert code == 0, out
+    assert "trailing whitespace" not in out
 
 
 def test_credits_write_lists_references(tmp_path):

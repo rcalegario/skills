@@ -54,10 +54,25 @@ Steps for a fresh clone or a new machine. Each one can run again on a machine al
 
    Keep any `SessionEnd` hooks already there, as other entries of the list.
 
-8. Enable the pre-commit hook. It checks `skills.yaml` and runs the tests of the repo scripts, of each skill a commit touches (each skill's command is its `test:` in `skills.yaml`) and of each tool under `tools/` (its `test.cmd`). It needs [uv](https://docs.astral.sh/uv/), `python3` and the `claude` CLI:
+8. Enable the commit and merge hooks. They run through the [pre-commit](https://pre-commit.com) framework, configured in `.pre-commit-config.yaml`. On every commit it checks `skills.yaml`, runs the tests of the repo scripts, of each skill a commit touches (each skill's command is its `test:` in `skills.yaml`) and of each tool under `tools/` (its `test.cmd`), and lints the staged Python (ruff) and shell scripts (shellcheck), on the content being committed (the framework sets unstaged changes aside meanwhile). On every merge into `custom` or `main` (git's `pre-merge-commit` hook) it runs those checks again on the files the merge brings, plus the text hygiene hooks: trailing whitespace, end of file, YAML syntax, LF line endings, merge conflict markers and large files. It needs [uv](https://docs.astral.sh/uv/), `python3` and the `claude` CLI. Install the framework, clear the `core.hooksPath` an older clone set (`pre-commit install` refuses while it is set), and install the hooks; `pre-commit install` writes both, in `.git/hooks`, so they cover every worktree of the clone. A clone that ran it before the merge hook existed runs it again:
 
    ```sh
-   git -C ~/Projects/skills config core.hooksPath .githooks
+   uv tool install pre-commit --with pre-commit-uv
+   git -C ~/Projects/skills config --unset core.hooksPath
+   (cd ~/Projects/skills && pre-commit install)
    ```
+
+   `git config --unset` exits 5 when the key is not set; that is fine.
+
+   When the merge hook refuses, the merge stops with "Not committing merge": run `git merge --abort`, fix the files on the branch in a `style` commit, and merge again, so a merge commit never carries a change of its own. Git skips the merge hook on a fast-forward (merge with `--no-ff`) and on a merge finished with `git commit` after a conflict; then run the merge checks by hand:
+
+   ```sh
+   # before a merge that may fast-forward, on the branch: every file the branch brings
+   pre-commit run --hook-stage manual --from-ref <target> --to-ref HEAD
+   # after a merge finished with git commit after a conflict, on the target: the merge commit, resolution included
+   pre-commit run --hook-stage manual --from-ref HEAD^1 --to-ref HEAD
+   ```
+
+   The second form is only for a merge commit: after a fast-forward, `HEAD^1` is the branch's previous commit, so it would check only the last commit.
 
 The six skills are linked straight to this repo. If skills-manager ever lists one of them (`flow`, `task`, `idea-triage`, `retro-report`, `session-log`, `code-review`), remove it from the manager: it would replace the links with its own copy.
