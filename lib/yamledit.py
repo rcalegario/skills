@@ -1,6 +1,7 @@
 """Editing YAML files line by line, so comments, order and quoting outside the edit stay as written.
 
-Two levels: `set_key` and its wrappers replace one scalar value inside a block; `put` replaces a top-level
+Two levels: `set_key` and its wrappers write one scalar or flow value inside a block, replacing the key's
+whole old value; `put` replaces a top-level
 key's whole value (a block or list included) with the lines `render` writes. Every write parses the result
 and checks it with a `verify(data)` callback before touching the file."""
 import json
@@ -41,11 +42,24 @@ def item_blocks(lines, key, value):
 
 # ---------------------------------------------------------------- one scalar value
 
-def set_key(lines, start, end, indent, key, value, after=None):
-    """Replace `key:` inside lines[start:end] at the given indent, or insert it after `after:`.
+def value_end(lines, start, end, indent):
+    """End of the value of the key on lines[start]: its deeper lines and the `- ` items at its own indent,
+    without the blank and comment lines that trail them, and never past `end`."""
+    stop = block_end(lines, start, indent)
+    item = re.compile(r"^%s-(\s|$)" % (" " * indent))
+    while stop < end and item.match(lines[stop]):
+        stop = block_end(lines, stop, indent)
+    stop = min(stop, end)
+    while stop > start + 1 and (not lines[stop - 1].strip() or lines[stop - 1].lstrip().startswith("#")):
+        stop -= 1
+    return stop
 
-    `value` is written as given (already a YAML scalar); a trailing comment on the old line is kept.
-    Returns 1 when a line was inserted, 0 when one was replaced."""
+
+def set_key(lines, start, end, indent, key, value, after=None):
+    """Replace `key:` and its whole value inside lines[start:end] at the given indent, or insert it after `after:`.
+
+    `value` is written as given (already a YAML scalar, or a flow list); a trailing comment on the old key line
+    is kept. Returns the change in the number of lines: 1 when inserted, 0 or less when replaced."""
     pattern = re.compile(r"^%s%s:(\s|$)" % (" " * indent, re.escape(key)))
     hits = [i for i in range(start, end) if pattern.match(lines[i])]
     assert len(hits) <= 1, "key %s appears %d times in the block" % (key, len(hits))
@@ -54,8 +68,9 @@ def set_key(lines, start, end, indent, key, value, after=None):
         comment = re.search(r"\s+#.*$", lines[hits[0]].rstrip("\n"))
         if comment:
             new = new.rstrip("\n") + comment.group(0) + "\n"
-        lines[hits[0]] = new
-        return 0
+        stop = value_end(lines, hits[0], end, indent)
+        lines[hits[0]:stop] = [new]
+        return 1 - (stop - hits[0])
     anchor = [i for i in range(start, end) if after and re.match(r"^%s%s:" % (" " * indent, after), lines[i])]
     pos = min(block_end(lines, anchor[0], indent), end) if anchor else end
     lines.insert(pos, new)

@@ -29,6 +29,13 @@ def test_set_key_replaces_keeping_the_comment_and_inserts_after_an_anchor():
     assert lines[2] == "  date: 2026-01-01\n"
 
 
+@pytest.mark.parametrize("block", ["  v:\n    - 1\n    - 2\n", "  v:\n  - 1\n  - 2\n", "  v: |\n    one\n    two\n"])
+def test_set_key_replaces_a_block_value_whole(block):
+    lines = L("- id: A\n" + block + "\n  # kept\n  w: 3\n- id: B\n")
+    assert ye.set_key(lines, 0, len(lines) - 1, 2, "v", "[1, 2, 3]") == 1 - len(L(block))
+    assert "".join(lines) == "- id: A\n  v: [1, 2, 3]\n\n  # kept\n  w: 3\n- id: B\n"
+
+
 def test_set_key_refuses_a_key_written_twice():
     with pytest.raises(AssertionError):
         ye.set_key(L("a: 1\na: 2\n"), 0, 2, 0, "a", "3")
