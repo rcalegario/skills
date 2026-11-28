@@ -1,5 +1,0 @@
-{
-  "name": "session-watch",
-  "version": "0.1.0",
-  "description": "Toasts when another `claude agents` session changes status, so you know to go back to the agents home"
-}
