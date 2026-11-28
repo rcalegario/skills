@@ -17,6 +17,7 @@ Helpers that work with the skills but are not skills themselves, in `tools/<name
 | Tool | What it does |
 |---|---|
 | `task-dashboard` | Local read-only web page of every `/task` folder in the home, refreshed as the files change |
+| `session-watch` | Claude Code mod: a toast when another `claude agents` session turns blocked or done, and a waiting count in the status line |
 
 ## Install
 
