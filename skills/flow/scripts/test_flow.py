@@ -1,4 +1,5 @@
 """Tests for flow.py. Run: python -m pytest <skill-dir>/scripts -q"""
+import argparse
 import os
 import re
 import shutil
@@ -1282,3 +1283,35 @@ def test_roadmap_fails_on_a_single_value_blocked_by(repo, capsys):
 def test_check_passes_a_null_list_field(repo):
     feature(repo).write_text(FEATURE.replace("blocked_by: []", "blocked_by:"))
     assert run(repo, "check", "demo") == 0
+
+
+SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def router_text():
+    return open(os.path.join(SKILL_DIR, "SKILL.md"), encoding="utf-8").read()
+
+
+def router_section(heading):
+    """The lines of SKILL.md under `## <heading>`, up to the next `## ` heading."""
+    return router_text().split("\n## %s\n" % heading, 1)[1].split("\n## ", 1)[0]
+
+
+def test_router_names_a_file_for_every_step():
+    rows = dict(re.findall(r"^\| `(\w+)` \| `(steps/[\w.-]+)` \|", router_section("Steps"), re.M))
+    steps = {"roadmap", "spec", "build", "close"}
+    assert steps <= set(rows), "steps with no row in the router: %s" % sorted(steps - set(rows))
+    missing = sorted(f for f in set(rows.values()) if not os.path.isfile(os.path.join(SKILL_DIR, f)))
+    assert not missing, "the router names files that do not exist: %s" % missing
+
+
+def test_router_names_every_command_and_option():
+    table = router_text().split("| When | Command |", 1)[1].split("\n\n", 1)[0]
+    rows = [[s.replace("\\|", "|") for s in re.findall(r"`([^`]*)`", line)] for line in table.splitlines()]
+    sub = next(a for a in flow.build_parser()._actions if isinstance(a, argparse._SubParsersAction))
+    for command, parser in sub.choices.items():
+        named = [span for spans in rows if any(re.match(r"%s(\s|$)" % command, s) for s in spans) for span in spans]
+        assert named, "the router's command table names no `%s`" % command
+        options = {o for a in parser._actions for o in a.option_strings if o not in ("-h", "--help")}
+        absent = sorted(o for o in options if not any(o in s for s in named))
+        assert not absent, "the router's `%s` leaves out %s" % (command, absent)

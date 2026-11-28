@@ -38,7 +38,7 @@ import sys
 try:
     import yaml  # noqa: F401  (only to say how to install it; the modules below read the files)
 except ImportError:
-    sys.stderr.write("flow.py needs PyYAML (pip install pyyaml). Without it, check the file by reading it.\n")
+    sys.stderr.write("flow.py needs PyYAML (pip install pyyaml).\n")
     sys.exit(2)
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", ".."))
@@ -52,7 +52,7 @@ from commands import (cmd_approve, cmd_check, cmd_finish, cmd_new, cmd_pr, cmd_r
 
 # ---------------------------------------------------------------- main
 
-def main(argv=None):
+def build_parser():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", default=".", help="git repository of the task commits (default: current directory)")
     parser.add_argument("--specs", help="folder holding roadmap.yaml and features/ (default: <root>/.specs)")
@@ -101,7 +101,11 @@ def main(argv=None):
     new.add_argument("--decisions", help="task decisions it builds on, comma separated")
     new.add_argument("--validations", help="task validations that prove it, comma separated")
     new.add_argument("--test", help="the whole-suite command")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
 
     root = os.path.abspath(args.root)
     specs = os.path.abspath(args.specs) if args.specs else default_specs(root)

@@ -1,4 +1,5 @@
 """Tests for writing the roadmap statuses. Run: python -m pytest <skill-dir>/scripts -q"""
+# ruff: noqa: F811  (tests take the imported repo fixture as a parameter)
 import builtins
 import os
 import sys

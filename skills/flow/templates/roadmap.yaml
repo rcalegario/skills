@@ -1,0 +1,13 @@
+vision: |
+  Make reports portable.
+approved: null                         # written by `flow.py roadmap --approve`
+milestones:
+  - id: M1
+    title: Export
+    outcome: Users get reports out of the app.
+    features:
+      - id: F1.1
+        title: CSV export
+        goal: Export the report as CSV.
+        done_when: The report downloads as CSV.
+        blocked_by: []                 # feature ids, or a milestone id for all of it
