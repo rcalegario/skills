@@ -937,4 +937,4 @@ def test_transcript_unreadable_logs_exit_1(tmp_path, capsys):
     code, out, err = run(capsys, "--config", str(config(tmp_path)), "transcript", "bad-1",
                          "--projects", str(tmp_path / "projects"))
     assert (code, out) == (1, "")
-    assert err == f"not a session log: bad-1\n"
+    assert err == "not a session log: bad-1\n"
