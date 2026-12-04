@@ -15,8 +15,9 @@ Commands:
   finding <feature> R-n --action fix --task T3 | --action wontfix --reason R
                                             set or change the outcome of finding R-n
   finding <feature> --none --axes spec,standards
-                                            record a clean review (findings: []) and the axes that ran;
-                                            size M and L need both spec and standards
+                                            record a clean review call: add the axes that ran to `axes`,
+                                            beside any findings; with no findings, size M and L need
+                                            both spec and standards
   pr      <feature> --url U                 record the pull request that delivers the feature
   review  <feature>                         every task verifying or done: building -> review
   finish  <feature>                         every check pass and review recorded: review -> done
@@ -77,11 +78,11 @@ def build_parser():
     finding.add_argument("--action", choices=("fix", "wontfix"))
     finding.add_argument("--task", help="with fix: the task that fixes it")
     finding.add_argument("--reason", help="with wontfix: why, as the user agreed")
-    finding.add_argument("--none", action="store_true", help="record a clean review (findings: []); needs --axes")
-    finding.add_argument("--axes", help="with --none: the review axes that ran, comma separated (%s); size M and L "
-                         "need %s" % (", ".join(AXES), " and ".join(REQUIRED_AXES)))
+    finding.add_argument("--none", action="store_true", help="record a clean review call: add --axes to the recorded axes, beside any findings")
+    finding.add_argument("--axes", help="with --none: the review axes that ran, comma separated (%s); a review "
+                         "with no findings of size M and L needs %s" % (", ".join(AXES), " and ".join(REQUIRED_AXES)))
     finding.add_argument("--source", choices=SOURCES,
-                         help="where the finding comes from; a bot review (Copilot) is pr-comment")
+                         help="where the finding comes from; a bot review (Copilot) is pr-comment, a failing PR check is ci")
     finding.add_argument("--comment-id", type=int, help="with pr-comment: the id of the PR comment")
     finding.add_argument("--severity", choices=SEVERITIES)
     finding.add_argument("--confidence", choices=CONFIDENCES)
@@ -101,6 +102,8 @@ def build_parser():
     new.add_argument("--decisions", help="task decisions it builds on, comma separated")
     new.add_argument("--validations", help="task validations that prove it, comma separated")
     new.add_argument("--test", help="the whole-suite command")
+    new.add_argument("--stage-reviews", action="store_true",
+                     help="a feature that only carries the stage reviews: no tasks until a finding needs a fix")
     return parser
 
 

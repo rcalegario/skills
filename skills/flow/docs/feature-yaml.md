@@ -8,6 +8,9 @@ title: Export the report as CSV
 roadmap: F1.1                  # optional: the roadmap feature this delivers
 size: M                        # S | M | L
 status: draft                  # draft | approved | building | review | done  (changed by the script)
+kind: stage-reviews            # optional, written by `new --stage-reviews`: a feature that only carries the stage
+                               # reviews. `new` writes its AC1 and check; `tasks` may stay empty, `review` starts
+                               # from approved, and `finish` needs review.yaml at any size
 approved:                      # written by `approve`
   spec: null
   tasks: null

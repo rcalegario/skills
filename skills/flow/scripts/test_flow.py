@@ -700,6 +700,32 @@ def test_new_example_uncommented_passes_check(repo, capsys):
     assert run(repo, "check", "F1.1-csv") == 0, capsys.readouterr().out
 
 
+def test_stage_reviews_feature_goes_from_new_to_done_without_tasks(repo, capsys):
+    assert run(repo, "new", "F9-branch-review", "--title", "Branch reviews", "--size", "S", "--stage-reviews") == 0
+    path = repo / ".specs" / "features" / "F9-branch-review" / "feature.yaml"
+    d = yaml.safe_load(path.read_text())
+    assert d["kind"] == "stage-reviews" and d["tasks"] == []
+    assert [a["id"] for a in d["acceptance"]] == ["AC1"] and [c["ac"] for c in d["checks"]] == ["AC1"]
+    assert run(repo, "approve", "F9-branch-review", "spec") == 0
+    assert run(repo, "review", "F9-branch-review") == 0
+    capsys.readouterr()
+    assert run(repo, "finish", "F9-branch-review") == 1
+    assert "needs review.yaml" in capsys.readouterr().out
+    assert run(repo, "finding", "F9-branch-review", "--none", "--axes", "hygiene,independent") == 0
+    assert run(repo, "set", "F9-branch-review", "AC1", "pass") == 0
+    assert run(repo, "finish", "F9-branch-review") == 0
+    assert yaml.safe_load(path.read_text())["status"] == "done"
+
+
+def test_a_feature_with_no_tasks_is_still_refused_without_stage_reviews(repo, capsys):
+    new_feature_text(repo)
+    path = repo / ".specs" / "features" / "F1.1-csv" / "feature.yaml"
+    path.write_text(path.read_text().replace("acceptance: []", "acceptance:\n  - {id: AC1, text: WHEN X THEN Y}"))
+    capsys.readouterr()
+    assert run(repo, "approve", "F1.1-csv", "spec") == 1
+    assert "'tasks' is empty" in capsys.readouterr().out
+
+
 def test_new_refuses_to_overwrite_a_feature(repo, capsys):
     assert run(repo, "new", "demo", "--title", "Again", "--size", "S") == 1
     assert "already exists" in capsys.readouterr().out
@@ -914,11 +940,52 @@ def test_check_rejects_axes_that_are_not_known(repo, capsys, axes):
     assert code == 1 and "axes must be a list of" in out
 
 
-def test_first_finding_drops_the_axes_of_a_clean_review(repo):
+def test_a_finding_keeps_the_axes_of_a_clean_call(repo, capsys):
     assert run(repo, "finding", "demo", "--none", "--axes", "spec,standards") == 0
     assert run(repo, "finding", "demo", "--text", "x", "--source", "user") == 0
     doc = yaml.safe_load(review_file(repo).read_text())
-    assert "axes" not in doc and len(doc["findings"]) == 1
+    assert doc["axes"] == ["spec", "standards"]
+    assert doc["findings"] == [{"id": "R-1", "text": "x", "source": "user"}]
+    assert check_output(repo, capsys)[0] == 0
+
+
+def test_finding_none_merges_with_recorded_axes(repo):
+    assert run(repo, "finding", "demo", "--none", "--axes", "spec,standards") == 0
+    assert run(repo, "finding", "demo", "--none", "--axes", "tests,spec,tests,security") == 0
+    doc = yaml.safe_load(review_file(repo).read_text())
+    assert doc["axes"] == ["spec", "standards", "tests", "security"]
+    assert doc["findings"] == []
+
+
+@pytest.mark.parametrize("axes,code", [("standards", 0), ("tests", 1)])
+def test_finding_none_reads_the_size_rule_on_the_merged_axes(repo, capsys, axes, code):
+    review_file(repo).write_text("base: abc1234\naxes: [spec]\nfindings: []\n")
+    capsys.readouterr()
+    assert run(repo, "finding", "demo", "--none", "--axes", axes) == code
+    doc = yaml.safe_load(review_file(repo).read_text())
+    if code:
+        assert "size M needs a review on both spec and standards: standards did not run" in capsys.readouterr().out
+        assert doc["axes"] == ["spec"]
+    else:
+        assert doc["axes"] == ["spec", "standards"]
+
+
+def test_none_refuses_recorded_axes_not_a_list(repo, capsys):
+    review_file(repo).write_text("base: abc1234\naxes: spec\nfindings: []\n")
+    before = review_file(repo).read_text()
+    capsys.readouterr()
+    assert run(repo, "finding", "demo", "--none", "--axes", "standards") == 1
+    assert "axes must be a list" in capsys.readouterr().out
+    assert review_file(repo).read_text() == before
+
+
+def test_none_refuses_unknown_recorded_axis(repo, capsys):
+    review_file(repo).write_text("base: abc1234\naxes: [style]\nfindings: []\n")
+    before = review_file(repo).read_text()
+    capsys.readouterr()
+    assert run(repo, "finding", "demo", "--none", "--axes", "spec,standards") == 1
+    assert "style" in capsys.readouterr().out
+    assert review_file(repo).read_text() == before
 
 
 def test_check_warns_on_a_clean_review_without_axes(repo, capsys):
@@ -927,10 +994,22 @@ def test_check_warns_on_a_clean_review_without_axes(repo, capsys):
     assert code == 0 and "clean review names no axes" in out
 
 
-def test_finding_none_is_refused_when_findings_exist(repo):
+def test_finding_none_adds_its_axes_beside_findings(repo, capsys):
     run(repo, "finding", "demo", "--text", "x", "--action", "wontfix", "--reason", "y", "--source", "user")
-    assert run(repo, "finding", "demo", "--none", "--axes", "spec,standards") == 1
-    assert len(findings(repo)) == 1
+    assert run(repo, "finding", "demo", "--none", "--axes", "tests") == 0
+    doc = yaml.safe_load(review_file(repo).read_text())
+    assert doc["axes"] == ["tests"]
+    assert doc["findings"] == [{"id": "R-1", "text": "x", "source": "user", "action": "wontfix", "reason": "y"}]
+    assert run(repo, "finding", "demo", "--text", "z", "--source", "user") == 0
+    doc = yaml.safe_load(review_file(repo).read_text())
+    assert doc["axes"] == ["tests"] and [f["id"] for f in doc["findings"]] == ["R-1", "R-2"]
+    assert check_output(repo, capsys)[0] == 0
+
+
+def test_check_rejects_unknown_axes_beside_findings(repo, capsys):
+    review_file(repo).write_text("base: abc1234\naxes: [style]\nfindings:\n  - id: R-1\n    text: x\n    source: user\n")
+    code, out = check_output(repo, capsys)
+    assert code == 1 and "axes must be a list of" in out
 
 
 @pytest.mark.parametrize("extra", [["--action", "fix"], ["--action", "wontfix"]])
@@ -962,7 +1041,8 @@ def test_finding_needs_a_known_source(repo):
     assert findings(repo) is None
 
 
-@pytest.mark.parametrize("source", ["correctness-review", "tests-review", "security-review"])
+@pytest.mark.parametrize("source", ["correctness-review", "tests-review", "security-review",
+                                    "hygiene-review", "independent-review"])
 def test_finding_accepts_each_review_source(repo, source):
     assert wontfix(repo, "--source", source) == 0
     assert findings(repo) == [{"id": "R-1", "text": "x", "source": source, "action": "wontfix", "reason": "y"}]
@@ -971,6 +1051,17 @@ def test_finding_accepts_each_review_source(repo, source):
 def test_finding_pr_comment_needs_its_id_and_only_it(repo):
     assert wontfix(repo, "--source", "pr-comment") == 1
     assert wontfix(repo, "--source", "user", "--comment-id", "7") == 1
+    assert findings(repo) is None
+
+
+def test_finding_ci_needs_no_comment_id(repo):
+    assert wontfix(repo, "--source", "ci") == 0
+    assert findings(repo) == [{"id": "R-1", "text": "x", "source": "ci", "action": "wontfix", "reason": "y"}]
+
+
+def test_finding_ci_refuses_comment_id(repo, capsys):
+    assert wontfix(repo, "--source", "ci", "--comment-id", "7") == 1
+    assert "--comment-id only goes with --source pr-comment" in capsys.readouterr().out
     assert findings(repo) is None
 
 
@@ -988,7 +1079,8 @@ def test_check_warns_on_a_finding_without_source_and_accepts_it(repo, capsys):
     assert code == 0 and "source" in out
 
 
-@pytest.mark.parametrize("source", ["correctness-review", "tests-review", "security-review"])
+@pytest.mark.parametrize("source", ["correctness-review", "tests-review", "security-review",
+                                    "hygiene-review", "independent-review"])
 def test_check_accepts_a_finding_with_a_new_source(repo, capsys, source):
     code, out = check_output(repo, capsys, REVIEWED % ("    - {text: a, action: wontfix, reason: r, source: %s}\n" % source))
     assert code == 0 and "source must be one of" not in out
@@ -1303,6 +1395,15 @@ def test_router_names_a_file_for_every_step():
     assert steps <= set(rows), "steps with no row in the router: %s" % sorted(steps - set(rows))
     missing = sorted(f for f in set(rows.values()) if not os.path.isfile(os.path.join(SKILL_DIR, f)))
     assert not missing, "the router names files that do not exist: %s" % missing
+
+
+def test_router_names_every_finding_source():
+    from review import SOURCES
+    doc = open(os.path.join(SKILL_DIR, "docs", "review-yaml.md"), encoding="utf-8").read()
+    listed = re.search(r"source: spec-review\s+# (.*)", doc).group(1)
+    for source in SOURCES:
+        assert "`%s`" % source in router_text(), "the router names no source %s" % source
+        assert re.search(r"(^|\| )%s( \(|$| \|)" % re.escape(source), listed), "docs/review-yaml.md leaves out %s" % source
 
 
 def test_router_names_every_command_and_option():

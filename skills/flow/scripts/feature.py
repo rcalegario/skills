@@ -17,6 +17,11 @@ STATUSES = ("draft", "approved", "building", "review", "done")
 TASK_STATUSES = ("todo", "doing", "verifying", "done")
 STARTED = ("verifying", "done")        # a task whose commit exists
 CHECK_STATUSES = ("pending", "pass", "fail")
+STAGE_REVIEWS = "stage-reviews"   # the kind of a feature that only carries the stage reviews: tasks may be empty
+
+
+def stage_reviews(data):
+    return data.get("kind") == STAGE_REVIEWS
 MAX_TASKS = 8
 
 
@@ -72,6 +77,8 @@ def validate(data, root, specs=None, folder=None):
     status = data.get("status")
     if status not in STATUSES:
         err("'status' must be one of %s" % ", ".join(STATUSES))
+    if data.get("kind") is not None and not stage_reviews(data):
+        err("'kind' is either absent or %s" % STAGE_REVIEWS)
 
     approved = data.get("approved") or {}
     if status in STATUSES and status != "draft":
@@ -109,7 +116,7 @@ def validate(data, root, specs=None, folder=None):
         ac_ids.append(ac["id"])
 
     tasks = as_list(data.get("tasks"))
-    if not tasks and status != "draft":
+    if not tasks and status != "draft" and not stage_reviews(data):
         err("'tasks' is empty")
     if len(tasks) > MAX_TASKS:
         warn("%d tasks (> %d): suggest splitting the feature or escalating" % (len(tasks), MAX_TASKS))
@@ -202,11 +209,11 @@ def validate(data, root, specs=None, folder=None):
     if where == "file" and findings is None:
         err("review.yaml: findings must be a list ([] for a clean review)")
     validate_findings(findings or [], by_id, where == "legacy", err, warn)
-    if where == "file" and findings == []:
+    if where == "file" and findings is not None:
         _, review = load_mapping(review_path(folder))
         axes = review.get("axes")
         if not axes:
-            if size in ("M", "L"):
+            if size in ("M", "L") and findings == []:
                 warn("review.yaml: the clean review names no axes (record it with `finding --none --axes %s`)"
                      % ",".join(REQUIRED_AXES))
         elif unknown_axes(axes):
@@ -242,9 +249,9 @@ def finish_blockers(data, folder=None):
         if isinstance(c, dict) and c.get("status") != "pass":
             out.append("check %s is %s" % (c.get("ac"), c.get("status")))
     findings, where = load_review(data, folder)
-    if data.get("size") in ("M", "L") and findings is None:
-        out.append("size %s needs review.yaml (record the review with `finding`, or `finding --none` when it is clean)"
-                   % data.get("size"))
+    if (data.get("size") in ("M", "L") or stage_reviews(data)) and findings is None:
+        out.append("%s needs review.yaml (record the review with `finding`, or `finding --none` when it is clean)"
+                   % (STAGE_REVIEWS if stage_reviews(data) else "size %s" % data.get("size")))
     if where == "file":
         for f in findings:
             if isinstance(f, dict) and f.get("action") is None:

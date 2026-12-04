@@ -13,7 +13,7 @@ from lib.gitutil import head_sha  # noqa: E402
 from lib.yamledit import edit, set_child, set_top  # noqa: E402
 from roadmap import load_roadmap, roadmap_features, roadmap_path, sync_roadmap  # noqa: E402
 from review import load_review  # noqa: E402
-from feature import STARTED, finish_blockers, frontier, validate  # noqa: E402
+from feature import STAGE_REVIEWS, STARTED, finish_blockers, frontier, stage_reviews, validate  # noqa: E402
 
 
 def cmd_status(path, root, specs):
@@ -112,8 +112,10 @@ def cmd_approve(path, root, specs, step):
 
 def cmd_review(path, root, specs):
     text, data = load_mapping(path)
-    if data.get("status") != "building":
-        print("ERROR: feature status is '%s'; review starts from building" % data.get("status"))
+    # A stage-reviews feature has no task to move it to building: its review starts once approved.
+    starts = ("building", "approved") if stage_reviews(data) else ("building",)
+    if data.get("status") not in starts:
+        print("ERROR: feature status is '%s'; review starts from %s" % (data.get("status"), " or ".join(starts)))
         return 1
     open_tasks = [str(t.get("id")) for t in as_list(data.get("tasks"))
                   if isinstance(t, dict) and t.get("status") not in STARTED]
@@ -176,6 +178,21 @@ NEW_EXAMPLES = {
 }
 
 
+# The one criterion of a stage-reviews feature and its check, in place of the examples: each fix task the
+# review adds covers AC1.
+STAGE_REVIEWS_LISTS = {
+    "acceptance": (
+        "acceptance:\n"
+        "  - id: AC1\n"
+        "    text: WHEN the stage reviews ran THEN every finding has an outcome and every fix is built\n"),
+    "checks": (
+        "checks:\n"
+        "  - ac: AC1\n"
+        "    manual: \"review.yaml gives every finding an action, and each fix task is done with the suite green\"\n"
+        "    status: pending\n"),
+}
+
+
 def cmd_new(specs, args):
     folder = os.path.join(specs, "features", args.feature)
     if os.path.exists(folder):
@@ -191,7 +208,10 @@ def cmd_new(specs, args):
         fields["roadmap"] = args.roadmap
     if args.repo:
         fields["repo"] = args.repo
-    fields.update(size=args.size, status="draft", approved={"spec": None, "tasks": None}, base=None)
+    fields.update(size=args.size, status="draft")
+    if args.stage_reviews:
+        fields["kind"] = STAGE_REVIEWS
+    fields.update(approved={"spec": None, "tasks": None}, base=None)
     if args.test:
         fields["test"] = args.test
     story = {k: [i.strip() for i in v.split(",") if i.strip()]
@@ -203,7 +223,8 @@ def cmd_new(specs, args):
     for key, example in NEW_EXAMPLES.items():
         line = "%s: []\n" % key
         assert text.count(line) == 1, line
-        text = text.replace(line, line + example)
+        filled = STAGE_REVIEWS_LISTS.get(key) if args.stage_reviews else None
+        text = text.replace(line, filled or line + example)
     os.makedirs(folder)
     with open(os.path.join(folder, "feature.yaml"), "w", encoding="utf-8", newline="") as fh:
         fh.write(text)
