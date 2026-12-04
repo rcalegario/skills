@@ -21,8 +21,23 @@ class RealGit:
 
     @staticmethod
     def run(root, *args):
-        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false"]
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false",
+                        "-c", "init.defaultBranch=main"]
                        + list(args), cwd=str(root), check=True, capture_output=True)
+
+
+    def branch(self, root, name):
+        self.run(root, "branch", name)
+
+    def checkout(self, root, name):
+        self.run(root, "checkout", "-q", name)
+
+    def merge(self, root, name, subject):
+        self.run(root, "merge", "-q", "--no-ff", "-m", subject, name)
+        return gitutil.head_sha(str(root))
+
+    def delete_branch(self, root, name):
+        self.run(root, "branch", "-D", name)
 
 
 class FakeGit:
@@ -37,6 +52,18 @@ class FakeGit:
 
     def commit(self, root, subject):
         return self.fake.commit(root, subject)
+
+    def branch(self, root, name):
+        self.fake.branch(root, name)
+
+    def checkout(self, root, name):
+        self.fake.checkout(root, name)
+
+    def merge(self, root, name, subject):
+        return self.fake.merge(root, name, subject)
+
+    def delete_branch(self, root, name):
+        self.fake.delete_branch(root, name)
 
 
 def write(root, name, content):
@@ -87,6 +114,50 @@ def history(driver, tmp_path):
     answers["outside"] = gitutil.git(str(outside), "status", "--porcelain")[0] != 0
     answers["outside sha"] = gitutil.head_sha(str(outside))
     return answers
+
+
+def branches(driver, tmp_path):
+    """A branch cut from main, merged back with --no-ff and deleted; every query a merge check makes."""
+    root = tmp_path / "repo"
+    root.mkdir(parents=True)
+    driver.init(root, {"code.txt": "v1\n", "other.txt": "o1\n"})
+    r = str(root)
+    first = gitutil.head_sha(r)
+    driver.branch(root, "feat")
+    driver.checkout(root, "feat")
+    write(root, "code.txt", "f1\n")
+    work = driver.commit(root, "feat: work")
+    driver.checkout(root, "main")
+    write(root, "other.txt", "m1\n")
+    fix = driver.commit(root, "fix: on main")
+    answers = {
+        "feat exists": gitutil.branch_exists(r, "feat"),
+        "main exists": gitutil.branch_exists(r, "main"),
+        "nope exists": gitutil.branch_exists(r, "nope"),
+        "branch in main before merge": gitutil.is_ancestor(r, "feat", "main"),
+        "work in main before merge": gitutil.is_ancestor(r, work, "main"),
+        "first in feat": gitutil.is_ancestor(r, first, "feat"),
+        "fix in feat": gitutil.is_ancestor(r, fix, "feat"),
+        "head": gitutil.head_sha(r) == fix,
+        "subject of feat": gitutil.git(r, "log", "-1", "--format=%s", "feat"),
+    }
+    merge = driver.merge(root, "feat", "Merge branch 'feat'")
+    answers["branch in main after merge"] = gitutil.is_ancestor(r, "feat", "main")
+    answers["main in branch after merge"] = gitutil.is_ancestor(r, "main", "refs/heads/feat")
+    answers["head is the merge"] = gitutil.head_sha(r) == merge
+    driver.delete_branch(root, "feat")
+    answers["feat exists after delete"] = gitutil.branch_exists(r, "feat")
+    answers["work in main after delete"] = gitutil.is_ancestor(r, work, "main")
+    answers["work in a branch that is gone"] = gitutil.is_ancestor(r, work, "feat")
+    answers["unknown sha in main"] = gitutil.is_ancestor(r, "0" * 40, "main")
+    return answers
+
+
+def test_fake_answers_like_real_git_with_branches(tmp_path, monkeypatch):
+    real = branches(RealGit(), tmp_path / "real")
+    fake = branches(FakeGit(monkeypatch), tmp_path / "fake")
+    assert fake == real
+    assert real["work in main after delete"] and not real["work in main before merge"]
 
 
 def test_fake_answers_like_real_git(tmp_path, monkeypatch):

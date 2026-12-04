@@ -6,12 +6,15 @@ Generic helpers shared by the skills' scripts (today `task` and `flow`), so each
 
 | Module | Holds |
 |---|---|
-| `yamlio.py` | `read`, `parse` and `load` of YAML files with one error (`YamlError`: `<path> is not valid YAML: ...`), `load_mapping` (`(text, data)` of a file whose top level is a mapping; otherwise `ERROR: <path> ...` on stderr and exit 1), `as_list` (a list, or `[]` for anything else), `not_a_list`, `list_errors` (one message per field holding a single value), `frontmatter` (and `FRONTMATTER_RE`, its pattern, for a caller that keeps the header text), `today`, `next_id` |
+| `yamlio.py` | `load_text`, the one YAML read of the repo: `yaml.safe_load`'s result through `Loader`, libyaml's `CSafeLoader` when PyYAML has it and `SafeLoader` otherwise, raising PyYAML's own `yaml.YAMLError`; `read`, `parse` and `load` of YAML files with one error (`YamlError`: `<path> is not valid YAML: ...`), `load_mapping` (`(text, data)` of a file whose top level is a mapping; otherwise `ERROR: <path> ...` on stderr and exit 1), `as_list` (a list, or `[]` for anything else), `not_a_list`, `list_errors` (one message per field holding a single value), `frontmatter` (and `FRONTMATTER_RE`, its pattern, for a caller that keeps the header text), `today`, `next_id` |
 | `modules.py` | `load(path, name)`: the module in a file, registered under `name`, with `sys.path` left alone, so a skill uses another skill's module without that folder's module names shadowing its own |
 | `yamledit.py` | line edits that keep comments and order: `read_lines`, `split_lines`, `block_end`, `set_key`, `set_top`, `set_child`, `put`, `render`, `scalar` (`Quoted` forces quotes), `item_blocks`, `item_lines`, `header_end`; `edit`, `write_lines` and `append_item` write only a change that `verify` confirms (`EditError` otherwise) |
-| `gitutil.py` | `git`, `head_sha`, `commit_exists` |
-| `fakegit.py` | for tests: `install(monkeypatch)` points `gitutil` at an in-memory git (`init`, `track`, `commit`) that answers the commands `gitutil` sends, without a process; `test_fakegit.py` runs the same history on real git |
+| `gitutil.py` | `git`, `head_sha`, `commit_exists`, `branch_exists`, `is_ancestor` (`merge-base --is-ancestor`) |
+| `fakegit.py` | for tests: `install(monkeypatch)` points `gitutil` at an in-memory git (`init`, `commit`, `branch`, `checkout`, `merge`, `delete_branch`) that answers the commands `gitutil` sends, without a process; `test_fakegit.py` runs the same histories on real git |
+| `ghutil.py` | `gh`, `pr_state` (MERGED, OPEN or CLOSED; `GhError` when gh cannot tell) |
+| `fakegh.py` | for tests: `install(monkeypatch)` points `ghutil` at an in-memory gh (`pr(url, state)`) that answers `pr view`, without a process |
 | `graph.py` | `find_cycle` over `{node: [nodes]}` |
+| `text.py` | `distance`, the Levenshtein distance of two strings |
 
 ## Use from a skill
 
