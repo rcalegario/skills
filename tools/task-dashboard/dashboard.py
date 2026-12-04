@@ -10,6 +10,7 @@ Serves on 127.0.0.1 only and answers GET only. Routes:
     /api/tasks        every task of the home with its state, as JSON
     /api/tasks/<repo>/<id>   one task whole, for its page; 404 for an unknown, legacy or broken task
     /api/tasks/<repo>/<id>/docs/<path>   one Markdown file the task lists, as text; 404 for any other path
+An /api/ route with ?full=1 first forgets every task kept in cache.py, so it reads the files again.
 
 This file only routes; the reading lives in the modules per context (home, state, detail, graph, docs).
 """
@@ -21,6 +22,7 @@ import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import cache
 import home as homemod
 import state
 
@@ -36,7 +38,10 @@ class Handler(BaseHTTPRequestHandler):
     home = None  # set by make_server
 
     def do_GET(self):
-        path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
+        url = urllib.parse.urlsplit(self.path)
+        path = urllib.parse.unquote(url.path)
+        if path.startswith("/api/") and urllib.parse.parse_qs(url.query).get("full") == ["1"]:
+            cache.reset()  # a full refresh: an edit that kept a file's mtime and size shows too
         if path == "/":
             return self.send_file(os.path.join(STATIC, "index.html"))
         if path.startswith("/static/"):

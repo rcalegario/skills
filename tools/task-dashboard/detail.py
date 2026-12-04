@@ -5,8 +5,10 @@ turns them into plain data (dates as text) and adds what status.py does not read
 """
 import datetime
 import os
+import sys
 
-import yaml
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", ".."))
+from lib import yamlio  # noqa: E402
 
 
 def plain(value):
@@ -34,7 +36,7 @@ def review(path):
     if not os.path.isfile(path):
         return None
     with open(path, encoding="utf-8") as fh:
-        return plain(yaml.safe_load(fh))
+        return plain(yamlio.load_text(fh))
 
 
 def features(task):

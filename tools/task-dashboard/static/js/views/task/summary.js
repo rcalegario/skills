@@ -9,7 +9,9 @@ const STEP_HINT = {
   decide: "Decisions still open.", consolidate: "The brief no longer matches the task; reread and restamp it.",
   plan: "No roadmap yet.", spike: "A spike blocks a feature.", build: "Next features of the roadmap.",
   review: "Items not concluded and without a pr_note.", pr: "Features without a PR link.",
-  finish: "Worktrees left after the PR.",
+  merge: "Repos whose PR or branch is not merged yet; then task.py merged.",
+  finish: "Worktrees left after the merge.",
+  close: "Nothing left to build or merge; close.py check lists what still holds the close.",
 };
 const MAX_ACTIONS = 5;
 
@@ -49,8 +51,7 @@ function waits(agenda, L) {
 
 function nextPanel(d, L) {
   const step = d.status.step;
-  const head = step.step === "done" ? `<span class="turn ok">✓</span> Done`
-    : step.your_turn ? `<span class="turn">!</span> Your turn` : `<span class="turn off">⏳</span> Waiting on others`;
+  const head = step.your_turn ? `<span class="turn">!</span> Your turn` : `<span class="turn off">⏳</span> Waiting on others`;
   return `<section class="panel next step-${esc(step.step)}">
     <div class="head">${head} · <span class="${stepClass(step.step)}">${esc(step.step)}</span></div>
     ${STEP_HINT[step.step] ? `<div class="why">${esc(STEP_HINT[step.step])}</div>` : ""}

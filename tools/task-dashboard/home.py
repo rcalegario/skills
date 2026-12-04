@@ -7,7 +7,8 @@ import collections
 import os
 import sys
 
-import yaml
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", ".."))
+from lib import yamlio  # noqa: E402
 
 TOOL = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(TOOL))
@@ -24,7 +25,7 @@ def resolve_home(given, config=TASK_CONFIG):
     data = {}
     if os.path.isfile(config):
         with open(config, encoding="utf-8") as fh:
-            data = yaml.safe_load(fh) or {}
+            data = yamlio.load_text(fh) or {}
     home = data.get("home") if isinstance(data, dict) else None
     if not home:
         sys.stderr.write(NO_HOME + "\n")

@@ -1,14 +1,15 @@
 """state.py - the state of each task, as the task skill's status.py computes it.
 
-status.py is loaded once from this repo (skills/task/scripts); each call re-reads the task folders,
-so a row always reflects the files on disk. A folder that makes status.py fail gets an error row
-instead of hiding the others.
+status.py is loaded once from this repo (skills/task/scripts). Each call stats the task folders and
+reads again only those whose files changed (cache.py), so a row reflects the files on disk. A folder
+that makes status.py fail gets an error row instead of hiding the others.
 """
 import collections
 import datetime
 import importlib.util
 import os
 
+import cache
 import detail
 import docs
 import graph
@@ -35,15 +36,9 @@ def collect(path):
     return task, task.collect()
 
 
-def last_activity(path):
-    """The newest modification time of the task's own files; the worktrees under repos/ are not the task's."""
-    newest = None
-    for root, dirs, files in os.walk(path):
-        if os.path.normcase(os.path.abspath(root)) == os.path.normcase(os.path.abspath(path)):
-            dirs[:] = [d for d in dirs if d != "repos"]
-        for name in files:
-            mtime = os.path.getmtime(os.path.join(root, name))
-            newest = mtime if newest is None or mtime > newest else newest
+def last_activity(sig):
+    """The newest modification time of the task's own files, from its signature (repos/ is not in it)."""
+    newest = cache.newest(sig)
     return datetime.datetime.fromtimestamp(newest).isoformat(timespec="seconds") if newest else None
 
 
@@ -71,22 +66,34 @@ def progress(task, data):
 
 
 def task_row(home, folder):
-    rel = os.path.relpath(folder.path, home).replace(os.sep, "/")
-    row = {"repo": folder.repo, "id": folder.id, "path": rel, "legacy": folder.legacy}
     if folder.legacy:
-        return row
-    try:
-        task, data = collect(folder.path)
-    except (Exception, SystemExit) as exc:  # status.py exits on invalid YAML
-        row.update(title=None, step=None, counts=None, error=str(exc) or type(exc).__name__)
-        return row
-    return full_row(row, folder, task, data)
+        return name_row(home, folder)
+    return task_entry(home, folder).row
 
 
-def full_row(row, folder, task, data):
+def name_row(home, folder):
+    """What names a task in its row: all a legacy row has, and where every other row starts."""
+    rel = os.path.relpath(folder.path, home).replace(os.sep, "/")
+    return {"repo": folder.repo, "id": folder.id, "path": rel, "legacy": folder.legacy}
+
+
+def task_entry(home, folder):
+    """The cache's entry of a current task: kept while its files keep their signature, else read again."""
+    def build(sig):
+        row = name_row(home, folder)
+        try:
+            task, data = collect(folder.path)
+        except (Exception, SystemExit) as exc:  # status.py exits on invalid YAML
+            row.update(title=None, step=None, counts=None, error=str(exc) or type(exc).__name__)
+            return row, None, None
+        return full_row(row, sig, task, data), task, data
+    return cache.entry(folder.path, build)
+
+
+def full_row(row, sig, task, data):
     row.update(title=data["task"]["title"], step=data["step"], reason=summary.reason(data["step"], data["failures"]),
                counts={"failures": len(data["failures"]), "warnings": len(data["warnings"])}, error=None,
-               last_activity=last_activity(folder.path), **progress(task, data))
+               last_activity=last_activity(sig), **progress(task, data))
     return row
 
 
@@ -95,16 +102,15 @@ def task_detail(home, repo, task_id):
     folder = current_folder(home, repo, task_id)
     if folder is None:
         return None
-    try:
-        task, data = collect(folder.path)
-    except (Exception, SystemExit):
+    entry = task_entry(home, folder)
+    if entry.task is None:
         return None
-    rel = os.path.relpath(folder.path, home).replace(os.sep, "/")
-    row = full_row({"repo": folder.repo, "id": folder.id, "path": rel, "legacy": False}, folder, task, data)
-    return {"row": row, "status": data, "graph": graph.build(task, data), "docs": docs.listing(folder.path),
-            "next": summary.next_actions(data["step"], titles(task, data), roadmap_ids(data)),
-            "checks": summary.check_groups(data["failures"], data["warnings"]),
-            **detail.read(task)}
+    task, data = entry.task, entry.data
+    return entry.once("detail", lambda: {
+        "row": entry.row, "status": data, "graph": graph.build(task, data), "docs": docs.listing(folder.path),
+        "next": summary.next_actions(data["step"], titles(task, data), roadmap_ids(data)),
+        "checks": summary.check_groups(data["failures"], data["warnings"]),
+        **detail.read(task)})
 
 
 def titles(task, data):
@@ -141,7 +147,9 @@ def task_doc(home, repo, task_id, rel):
 
 
 def task_rows(home):
-    return [task_row(home, f) for f in homemod.task_folders(home)]
+    folders = homemod.task_folders(home)
+    cache.prune(f.path for f in folders if not f.legacy)
+    return [task_row(home, f) for f in folders]
 
 
 def snapshot(home):

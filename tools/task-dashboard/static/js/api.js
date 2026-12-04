@@ -10,7 +10,10 @@ async function get(url, as = "json") {
   return resp[as]();
 }
 
-export const fetchTasks = () => get("/api/tasks");
+// full: the server forgets every task it kept and reads them from their files (a full refresh).
+const flag = full => full ? "?full=1" : "";
+
+export const fetchTasks = ({full = false} = {}) => get(`/api/tasks${flag(full)}`);
 
 // task is "<repo>/<id>", as the page's hash holds it.
 function taskUrl(task) {
@@ -18,7 +21,7 @@ function taskUrl(task) {
   return `/api/tasks/${encodeURIComponent(repo)}/${encodeURIComponent(id.join("/"))}`;
 }
 
-export const fetchTask = task => get(taskUrl(task));
+export const fetchTask = (task, {full = false} = {}) => get(`${taskUrl(task)}${flag(full)}`);
 
 // One Markdown file the task lists, as text; path is relative to the task folder, with "/".
 export const fetchDoc = (task, path) =>

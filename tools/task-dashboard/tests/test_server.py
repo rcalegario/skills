@@ -1,5 +1,6 @@
 """dashboard.py: a GET-only server on 127.0.0.1."""
 import json
+import os
 import threading
 import urllib.error
 import urllib.request
@@ -104,3 +105,44 @@ def test_docs_route_refuses_unlisted_paths(server, home):
         assert call(server + path)[0] == 404, path
     for method in ("POST", "PUT", "PATCH", "DELETE"):
         assert call(base + "README.md", method)[0] == 405
+
+
+def hidden_edit(home):
+    """Rename the alpha task to a title of the same length and put the old mtime back: the signature cannot see it."""
+    path = home / "tasks" / "skills" / "2026-11-12-0900-alpha" / "README.md"
+    st = path.stat()
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace('"Alpha task"', '"Gamma task"'), encoding="utf-8", newline="\n")
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert path.stat().st_size == st.st_size
+
+
+def titles(server, query=""):
+    return {t["id"]: t.get("title") for t in json.loads(call(server + "/api/tasks" + query)[2])["tasks"]}
+
+
+def page_title(server, query=""):
+    return json.loads(call(server + "/api/tasks/skills/2026-11-12-0900-alpha" + query)[2])["row"]["title"]
+
+
+def test_full_flag_rereads_the_list(server, home):
+    assert titles(server)["2026-11-12-0900-alpha"] == "Alpha task"
+    hidden_edit(home)
+    assert titles(server)["2026-11-12-0900-alpha"] == "Alpha task"
+    assert titles(server, "?full=1")["2026-11-12-0900-alpha"] == "Gamma task"
+
+
+def test_full_flag_rereads_the_task_page(server, home):
+    assert page_title(server) == "Alpha task"
+    hidden_edit(home)
+    assert page_title(server) == "Alpha task"
+    assert page_title(server, "?full=1") == "Gamma task"
+
+
+def test_without_full_flag_the_cache_holds(server, home):
+    titles(server)
+    page_title(server)
+    hidden_edit(home)
+    for query in ("", "?full=0", "?full=yes", "?other=1"):
+        assert titles(server, query)["2026-11-12-0900-alpha"] == "Alpha task", query
+        assert page_title(server, query) == "Alpha task", query

@@ -21,6 +21,7 @@ KINDS = {
     "feature": Kind("features", "{id} {words}", True, {"review": "in review", "no-pr": "without PR"}),
     "item": Kind("items", "{id} {words}", False, fixed="without pr_note"),
     "repo": Kind("worktrees", "worktree {id} {words}", False, fixed="left"),
+    ("repo", "unmerged"): Kind("repos", "{id} {words}", False, fixed="not merged"),
 }
 BRIEF = {"missing": "no brief", "no-date": "brief has no date", "no-sources": "brief has no sources"}
 MAX_IDS = 3
@@ -47,10 +48,13 @@ def grouped(blockers):
     """One phrase per group of blockers, or None when one cannot be worded (an unknown kind, a missing state)."""
     groups = {}
     for b in blockers:
-        kind = KINDS.get(b.get("kind"))
+        name = (b.get("kind"), b.get("state"))  # a (kind, state) entry words that state apart
+        if name not in KINDS:
+            name = b.get("kind")
+        kind = KINDS.get(name)
         if kind is None or (kind.by_state and not b.get("state")):
             return None
-        key = (b["kind"], b["state"] if kind.by_state else None)
+        key = (name, b["state"] if kind.by_state else None)
         groups.setdefault(key, []).append(short_id(str(b["id"]), b["kind"]))
     return ", ".join(phrase(KINDS[name], state, ids) for (name, state), ids in groups.items())
 
@@ -58,8 +62,8 @@ def grouped(blockers):
 def summarize(step):
     """The short text for a step, or None when status.py's reason must show instead."""
     blockers = step.get("blockers") or []
-    if step.get("step") == "done":
-        return ""
+    if step.get("step") == "close":
+        return "ready to close"
     if not blockers:
         return None
     kinds = {b.get("kind") for b in blockers}
@@ -95,7 +99,7 @@ ACTIONS = {
     "decision": Doing({"open": "Decide", "proposed": "Confirm"}, None),
     "spike": Doing({"pending": "Run spike", "failed": "Rerun spike"}, None),
     "item": Doing({ANY_STATE: "Close"}, None),
-    "repo": Doing({"worktree": "Remove worktree"}, ""),
+    "repo": Doing({"worktree": "Remove worktree", "unmerged": "Merge"}, ""),
     "brief": Doing({"missing": "Write brief", "no-date": "Restamp brief", "no-sources": "Restamp brief"}, "brief.md"),
     "roadmap": Doing({"missing": "Plan"}, "write the roadmap"),
 }
@@ -132,10 +136,8 @@ def next_actions(step, titles, roadmap):
     """One action per blocker of the step, in status.py's order ({verb, id, short, name, state, waiting}).
 
     titles maps an id to the task's title for it; roadmap maps a feature folder to its roadmap id.
-    The changed source groups make one action, where the first of them stood. Done has none.
+    The changed source groups make one action, where the first of them stood.
     """
-    if step.get("step") == "done":
-        return []
     blockers = step.get("blockers") or []
     sources = [b for b in blockers if b.get("kind") == "source" and b.get("state") == "changed"]
     out = []
