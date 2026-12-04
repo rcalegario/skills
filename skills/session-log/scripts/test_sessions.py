@@ -624,7 +624,7 @@ def test_hook_never_fails(tmp_path, capsys, monkeypatch):
         code, out, err = hook(tmp_path, capsys, monkeypatch, stdin, cfg)
         assert code == 0
         assert len(err.strip().splitlines()) == 1, (stdin, err)
-    monkeypatch.setattr(sessions, "digest", lambda paths: 1 / 0)
+    monkeypatch.setattr(sessions, "digest", lambda paths, records=None: 1 / 0)
     code, out, err = hook(tmp_path, capsys, monkeypatch, good)
     assert code == 0 and "ZeroDivisionError" in err
 
