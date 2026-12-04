@@ -8,7 +8,8 @@ import re
 import sys
 from pathlib import Path
 
-import yaml
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from lib import yamlio  # noqa: E402
 
 RELATIONS = ("fork", "derived", "inspired")
 WORDING = {"fork": "fork of", "derived": "derived from", "inspired": "inspired by"}
@@ -17,7 +18,7 @@ SHA = re.compile(r"^[0-9a-f]{7,40}$")
 
 
 def load(root):
-    return yaml.safe_load((root / "skills.yaml").read_text(encoding="utf-8")) or {}
+    return yamlio.load_text((root / "skills.yaml").read_text(encoding="utf-8")) or {}
 
 
 def own_entries(manifest):

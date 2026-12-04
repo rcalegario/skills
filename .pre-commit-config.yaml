@@ -24,7 +24,7 @@ repos:
     rev: v0.17.6
     hooks:
       - id: ruff-check
-        args: [--select, "F,E9,T10"]
+        args: [--select, "F,E9,T10,TID251"]
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.11.0.1-1
     hooks:

@@ -1,0 +1,10 @@
+# Rules the pre-commit ruff hook selects (.pre-commit-config.yaml) read their settings here.
+
+[lint.flake8-tidy-imports.banned-api]
+"yaml.safe_load".msg = "read YAML through lib/yamlio.load_text, which uses libyaml's C parser when PyYAML has it"
+"yaml.load".msg = "read YAML through lib/yamlio.load_text, which uses libyaml's C parser when PyYAML has it"
+
+[lint.per-file-ignores]
+# yamlio is the one place that calls PyYAML; tests may read back what a script wrote.
+"lib/yamlio.py" = ["TID251"]
+"**/test_*.py" = ["TID251"]
