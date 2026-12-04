@@ -2,17 +2,24 @@
 """task.py - writes the YAML files of a /task folder, so no id, date or status is typed by hand.
 
 Usage:
-    python task.py [task-dir] journal --type T --text TEXT [--refs D-01,V-02]
-    python task.py [task-dir] new decision SLUG --title T --question Q [--born-from D-01] [--requirement AC-1.1,AC-2.1] [--discuss-with me]
-    python task.py [task-dir] new validation SLUG --title T --how H --expected E [--where W] [--requirement AC-1.1,AC-2.1 | --decides D-01]
-    python task.py [task-dir] new pending --with WHO --action A [--refs D-01]
-    python task.py [task-dir] decide D-nn --decision TEXT --why TEXT [--proposed] [--pr-note TEXT]
-    python task.py [task-dir] supersede D-old D-new
-    python task.py [task-dir] drop D-nn --why TEXT
-    python task.py [task-dir] validate V-nn --status passed|failed|dropped [--evidence TEXT] [--attach FILE]
-    python task.py [task-dir] close P-n [--status done|dropped] [--link URL]
-    python task.py [task-dir] consolidate
-    python task.py [task-dir] sync
+    python task.py [target] journal --type T --text TEXT [--refs D-01,V-02]
+    python task.py [target] new decision SLUG --title T --question Q [--born-from D-01] [--requirement AC-1.1,AC-2.1] [--discuss-with me]
+    python task.py [target] new validation SLUG --title T --how H --expected E [--where W] [--requirement AC-1.1,AC-2.1 | --decides D-01]
+    python task.py [target] new pending --with WHO --action A [--refs D-01]
+    python task.py [target] decide D-nn --decision TEXT --why TEXT [--proposed] [--pr-note TEXT]
+    python task.py [target] supersede D-old D-new
+    python task.py [target] drop D-nn --why TEXT
+    python task.py [target] validate V-nn --status passed|failed|dropped [--evidence TEXT] [--attach FILE]
+    python task.py [target] close P-n [--status done|dropped] [--link URL]
+    python task.py [target] consolidate
+    python task.py [target] merged
+    python task.py [target] abandon --why TEXT
+    python task.py [target] sync
+
+Every command but `journal` also takes --note TEXT [--note-type T] [--note-refs D-01], which writes a journal
+note after its edit, typed after the command unless --note-type says otherwise. Every command also takes --commit [--message M],
+which commits the task folder alone in its home once the check passes, titled `docs(<slug>): <command> <ids>`
+(a journal note's own text for `journal`) unless --message gives the title.
 
 `sync` writes the status of every requirement and item (acs.yaml) and of every roadmap feature and milestone
 (.specs/roadmap.yaml) from the rest of the folder, and the generated blocks of brief.md: the requirements
@@ -20,7 +27,8 @@ Usage:
 does it after its own edit. None of these is typed by hand.
 
 Each command edits only the lines it owns (comments and order stay), then runs the status.py checks and
-exits 1 when the folder has failures. The folder layout is in ../reference/format.md.
+exits 1 when the folder has failures. The target resolves as status.py's (../docs/target.md); one that names
+no single task writes nothing and exits 2. The folder layout is in ../reference/format.md.
 """
 import argparse
 import os
@@ -37,6 +45,8 @@ from lib import yamlio  # noqa: E402
 # Loaded by file path, never through sys.path (see the skill's CLAUDE.md).
 commands = modules.load(os.path.join(HERE, "commands.py"), "task_commands")  # each command's edit
 task_sync = modules.load(os.path.join(HERE, "sync.py"), "task_sync")  # acs, brief and roadmap from one load
+record = modules.load(os.path.join(HERE, "record.py"), "task_record")  # --note and --commit
+target = modules.load(os.path.join(HERE, "target.py"), "task_target")  # the task a target names
 
 
 def cmd_sync(loaded):
@@ -47,6 +57,11 @@ def cmd_sync(loaded):
 def cmd_consolidate(root, a):
     """consolidate with status.py's sources digest, looked up at each call (the tests patch it there)."""
     return commands.cmd_consolidate(root, a, status.sources_digest)
+
+
+def cmd_merged(root, a):
+    """merged with the features of a load of the task before the edit."""
+    return commands.cmd_merged(root, a, lambda r: status.Task(r).features)
 
 
 def cmd_drop(root, a):
@@ -69,6 +84,8 @@ EDITS = {
     "validate": commands.cmd_validate,
     "close": commands.cmd_close,
     "consolidate": cmd_consolidate,
+    "merged": cmd_merged,
+    "abandon": commands.cmd_abandon,
 }
 
 
@@ -77,16 +94,24 @@ def build_parser():
     ap.add_argument("task", nargs="?", default=".")
     sub = ap.add_subparsers(dest="command")
     sub.required = True
+    note = argparse.ArgumentParser(add_help=False)
+    note.add_argument("--note", help="also write this journal note")
+    note.add_argument("--note-type", choices=commands.JOURNAL_TYPES, help="the note's type when not the command's")
+    note.add_argument("--note-refs")
+    commit = argparse.ArgumentParser(add_help=False)
+    commit.add_argument("--commit", action="store_true", help="commit the task folder in its home once the check passes")
+    commit.add_argument("--message", help="the commit title when not the generated one")
 
-    def add(name, parent=sub, **kw):
-        return parent.add_parser(name, **kw)
+    def add(name, parent=sub, shared=(commit, note), **kw):
+        return parent.add_parser(name, parents=list(shared), **kw)
 
-    j = add("journal")
-    j.add_argument("--type", required=True)
+    j = add("journal", shared=(commit,))
+    j.set_defaults(note=None)
+    j.add_argument("--type", required=True, choices=commands.JOURNAL_TYPES)
     j.add_argument("--text", required=True)
     j.add_argument("--refs")
 
-    new = add("new").add_subparsers(dest="kind")
+    new = add("new", shared=()).add_subparsers(dest="kind")
     new.required = True
     d = add("decision", new)
     d.add_argument("slug")
@@ -130,6 +155,9 @@ def build_parser():
     cl.add_argument("--status", default="done", choices=("done", "dropped"))
     cl.add_argument("--link")
     add("consolidate")
+    add("merged")
+    ab = add("abandon")
+    ab.add_argument("--why", required=True, help="why the task stops here")
     add("sync")
     return ap
 
@@ -143,29 +171,43 @@ def main(argv=None):
 
 def run(argv):
     args = build_parser().parse_args(argv)
-    root = os.path.abspath(args.task)
-    if not os.path.isfile(os.path.join(root, "acs.yaml")):
-        print("ERROR: %s has no acs.yaml; not a task folder" % root)
+    try:
+        root = target.resolve(args.task).folder
+    except target.Unresolved as exc:
+        print("\n".join(exc.args[0]))
         return 2
     # The command edits its own file; then the task is loaded once, synced from that load, and the
     # check runs over the same load, which holds what sync wrote. `sync` has no edit of its own.
     try:
-        if args.command == "sync":
-            loaded = status.Task(root)
-            print(cmd_sync(loaded))
-        else:
-            print(EDITS[args.command](root, args))
+        printed = []
+        if args.command != "sync":
+            printed.append(EDITS[args.command](root, args))
+        noted = record.note(root, args)
+        if noted:
+            printed.append(noted)
     except (commands.Refusal, ye.EditError) as exc:
         print("ERROR: %s" % exc)
         return 1
-    if args.command != "sync":
-        loaded = status.Task(root)
-        task_sync.sync(loaded)
+    for line in printed:
+        print(line)
+    loaded = status.Task(root)
+    synced = cmd_sync(loaded)
+    if args.command == "sync":
+        print(synced)
     check = status.Task(root, loaded.model)
     check.check()
     for failure in check.failures:
         print("FAIL: %s" % failure)
-    return 1 if check.failures else 0
+    if check.failures:
+        return 1
+    if not args.commit:
+        return 0
+    try:
+        print(record.commit(root, args, printed))
+    except commands.Refusal as exc:
+        print("ERROR: %s" % exc)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

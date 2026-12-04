@@ -96,9 +96,31 @@ def loaded(root):
 
 
 def test_clean_folder_passes(task, capsys):
-    assert run(task) == 0
+    assert run(task, "--all") == 0
     out = capsys.readouterr().out
     assert "| AC-1.1 | decided |" in out
+
+
+def test_default_report_is_compact(task, capsys):
+    write(task, ".specs/features/F1.1-template/feature.yaml", FEATURE.format(status="building"))
+    run(task)
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[2] == "Items 0/1 concluded · Requirements 0/1 concluded · Features 0/1 done"
+    assert lines[3:6] == ["# Open", "- AC-1.1 (decided): F1.1-template is building", "- F1.1-template (building)"]
+    assert not any(line.startswith("|") for line in lines)
+
+
+def test_default_report_groups_repeated_warnings(task, capsys):
+    for v in ("V-02", "V-03"):
+        write(task, "validations/%s-extra.yaml" % v, V01.replace("V-01", v))
+    run(task)
+    lines = capsys.readouterr().out.splitlines()
+    block = lines[lines.index("# Warnings") + 1:lines.index("No failures.") - 1]
+    assert block == ["- V-02, V-03: proves no requirement"]
+    run(task, "--all")
+    out = capsys.readouterr().out
+    assert "\n# Warnings\n\n" in out
+    assert "- V-02: proves no requirement\n" in out and "- V-03: proves no requirement\n" in out
 
 
 def test_open_child_moves_requirement_back_to_deciding(task):
@@ -453,7 +475,7 @@ def test_json_output_has_every_key_and_same_exit(task, capsys):
     rc, data = json_of(task, capsys)
     assert rc == 0
     assert set(data) == {"task", "step", "items", "requirements", "features", "roadmap",
-                         "spikes", "agenda", "warnings", "failures"}
+                         "spikes", "agenda", "warnings", "failures", "target"}
     assert data["items"][0]["id"] == "AC-1" and data["items"][0]["status"] == "decided"
     assert req_of(data, "AC-1.1")["status"] == "decided"
     write(task, "acs.yaml", ACS.replace("      status: decided\n", ""))
@@ -500,14 +522,14 @@ def test_missing_names_what_blocks_each_status(task, capsys):
 
 def test_report_missing_column(task, capsys):
     write(task, ".specs/features/F1.1-template/feature.yaml", FEATURE.format(status="building"))
-    run(task)
+    run(task, "--all")
     out = capsys.readouterr().out
     assert "| Requirement | Status | Root | Children | Not decided | Validations | Missing |" in out
     assert "| AC-1.1 | decided | D-01 | - | - | V-01 (pending) | F1.1-template is building |" in out
     write(task, ".specs/features/F1.1-template/feature.yaml", FEATURE.format(status="done"))
     write(task, "validations/V-01-published.yaml", V01.replace("status: pending", "status: passed"))
     write(task, "acs.yaml", ACS.replace("status: decided", "status: concluded"))
-    run(task)
+    run(task, "--all")
     assert "| AC-1.1 | concluded | D-01 | - | - | V-01 (passed) | - |" in capsys.readouterr().out
 
 
@@ -582,11 +604,77 @@ def test_step_follows_the_resume_order(task):
     assert blockers_of(task) == [("F1.1-template", "feature", "no-pr")]
     write(task, ".specs/features/F1.1-template/feature.yaml",
           (FEATURE + "roadmap: F1.1\nrepo: skills\npr: https://example.org/pr/1\n").format(status="done"))
-    assert step_of(task) == {"step": "finish", "reason": "every feature has a PR; worktrees remain: skills"}
+    assert step_of(task) == {"step": "merge", "reason": "every feature has a PR; not merged: skills"}
+    assert blockers_of(task) == [("skills", "repo", "unmerged")]
+    write(task, "README.md", merged(README_WT.format(wt="repos/skills")))
+    assert step_of(task) == {"step": "finish", "reason": "every repo is merged; worktrees remain: skills"}
     assert blockers_of(task) == [("skills", "repo", "worktree")]
     write(task, "README.md", README_WT.format(wt="null"))
-    assert step_of(task) == {"step": "done", "reason": "no repo has a worktree"}
-    assert full_step(task)["blockers"] == [] and turn_of(task) is False
+    assert step_of(task) == {"step": "close", "reason": "no repo has a worktree"}
+    assert full_step(task)["blockers"] == [] and turn_of(task) is True
+
+
+def merged(readme):
+    """`readme` with merged recorded on its last repo entry, the one before the closing ---."""
+    return readme.replace("---\n\n#", "    merged: 2026-11-20\n---\n\n#")
+
+
+def at_pr(task, pr=None, readme=None):
+    """A task whose only feature is done and proven, with `pr` as its PR link and `readme` as README.md."""
+    at_build(task)
+    write(task, ".specs/features/F1.1-template/feature.yaml",
+          (FEATURE + "roadmap: F1.1\nrepo: skills\n" + ("pr: %s\n" % pr if pr else "")).format(status="done"))
+    write(task, ".specs/roadmap.yaml", ROAD.format(m="done", f="done"))
+    write(task, "validations/V-01-published.yaml", V01.replace("status: pending", "status: passed"))
+    if readme is not None:
+        write(task, "README.md", readme)
+
+
+def test_step_merge_waits_on_open_pr(task):
+    two = README_WT.format(wt="repos/skills").replace(
+        "---\n\n#", "  - name: iac\n    origin: ~/projects/iac\n    worktree: repos/iac\n    branch: feat/x\n---\n\n#")
+    at_pr(task, pr="https://example.org/pr/1", readme=two)
+    st = full_step(task)
+    assert (st["step"], st["reason"]) == ("merge", "every feature has a PR; not merged: skills, iac")
+    assert [(b["id"], b["state"], b["waiting"]) for b in st["blockers"]] == [
+        ("skills", "unmerged", True), ("iac", "unmerged", False)]
+    assert turn_of(task) is True  # iac has no PR: merging it is the user's move
+    write(task, "README.md", README_WT.format(wt="repos/skills"))
+    assert [b["waiting"] for b in full_step(task)["blockers"]] == [True]
+    assert turn_of(task) is False  # only the reviewer can move
+
+
+def test_step_local_merge_stays_at_pr(task):
+    at_pr(task, readme=README_WT.format(wt="repos/skills"))
+    assert step_of(task) == {"step": "pr", "reason": "F1.1-template has no PR"}
+    assert turn_of(task) is True
+
+
+def test_step_finish_after_merged(task):
+    at_pr(task, readme=merged(README_WT.format(wt="repos/skills")))  # a local merge: no PR link
+    assert step_of(task) == {"step": "finish", "reason": "every repo is merged; worktrees remain: skills"}
+    assert blockers_of(task) == [("skills", "repo", "worktree")]
+    assert turn_of(task) is True
+
+
+def test_step_close_without_worktree(task):
+    at_pr(task, readme=README_WT.format(wt="null"))
+    assert step_of(task) == {"step": "close", "reason": "no repo has a worktree"}
+    assert full_step(task)["blockers"] == [] and turn_of(task) is True
+    write(task, "README.md", merged(README_WT.format(wt="null")))
+    assert step_of(task) == {"step": "close", "reason": "no repo has a worktree"}
+    assert turn_of(task) is True
+
+
+def test_step_abandoned_goes_to_finish_then_close(task):
+    at_build(task)
+    readme = README_WT.format(wt="repos/skills").replace("---\n\n#", "abandoned: 2026-11-21\nabandoned_why: x\n---\n\n#")
+    write(task, "README.md", readme)
+    assert step_of(task) == {"step": "finish", "reason": "abandoned; worktrees remain: skills"}
+    assert blockers_of(task) == [("skills", "repo", "worktree")]
+    write(task, "README.md", readme.replace("worktree: repos/skills", "worktree: null"))
+    assert step_of(task) == {"step": "close", "reason": "abandoned; no repo has a worktree"}
+    assert turn_of(task) is True
 
 
 def test_step_skips_decisions_waiting_on_others(task):
@@ -717,7 +805,8 @@ def test_your_turn_by_step(task):
 
 def test_failure_makes_it_your_turn(task):
     at_done(task)
-    assert step_of(task)["step"] == "done" and turn_of(task) is False
+    write(task, "README.md", README_WT.format(wt="repos/skills"))  # merge, waiting only on the PR's reviewer
+    assert step_of(task)["step"] == "merge" and turn_of(task) is False
     t = loaded(task)
     assert t.failures
     assert t.step()["your_turn"] is True
@@ -735,21 +824,23 @@ def test_item_with_nothing_to_wait_on_does_not_wait(task):
 
 def test_report_first_line_is_the_step(task, capsys):
     run(task)
-    assert capsys.readouterr().out.splitlines()[0] == "Step: consolidate - no brief.md"
+    assert capsys.readouterr().out.splitlines()[0] == "Step: consolidate - no brief.md · read steps/consolidate.md"
     _, data = json_of(task, capsys)
     assert data["step"] == {"step": "consolidate", "reason": "no brief.md", "your_turn": True,
+                            "read": "steps/consolidate.md", "flow": None,
                             "blockers": [{"id": "brief.md", "kind": "brief", "state": "missing", "waiting": False}]}
 
 
 def test_json_step_has_blockers_and_your_turn(task, capsys):
     at_build(task)
     run(task)
-    assert capsys.readouterr().out.splitlines()[0] == "Step: build - F1.1-template is building"
+    assert capsys.readouterr().out.splitlines()[0] == (
+        "Step: build - F1.1-template is building · read steps/plan.md, then /flow steps/build.md")
     _, data = json_of(task, capsys)
     assert data["step"] == {"step": "build", "reason": "F1.1-template is building", "your_turn": True,
+                            "read": "steps/plan.md", "flow": "steps/build.md",
                             "blockers": [{"id": "F1.1-template", "kind": "feature", "state": "building",
                                           "waiting": False}]}
-
 
 def test_step_blockers_for_an_undated_brief_and_an_unspecd_feature(task):
     write(task, "brief.md", BRIEF.format(date="null"))

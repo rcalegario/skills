@@ -1,10 +1,10 @@
 # start
 
-Runs when `/task <slug>` finds no task folder.
+Runs when `status.py <target>` says `Target: not a task`, after the user's yes to the offer `SKILL.md` makes for its kind (an `Aha record` needs none). The base text is that file, folder or id's row, the Aha record, or none for a slug.
 
 ## The home and the folder
 
-When the home folder does not exist yet, propose creating it and, on a yes: `git init`, a `CLAUDE.md` holding the line `- Tasks: format in <skill-dir>/reference/format.md; status with python3 <skill-dir>/scripts/status.py <task>; where an id is defined with --find <id>.` (with this skill's real path for `<skill-dir>`), and a `.gitignore` with `tasks/*/repos/` and `tasks/*/*/repos/` so the worktrees stay out of the home's history.
+When the home folder does not exist yet, propose creating it and, on a yes: `git init`, a `CLAUDE.md` holding the line `- Tasks: format in <skill-dir>/reference/format.md; status with python3 <skill-dir>/scripts/status.py <task>; where an id is defined with --find <id>.` (with this skill's real path for `<skill-dir>`), and a `.gitignore` with `tasks/*/repos/` and `tasks/*/*/repos/` so the worktrees stay out of the home's history, and `/tasks/*/closed/*/files.zip` so the archives of closed tasks do too.
 
 The task folder is `<home>/tasks/<main-repo>/<YYYY-MM-DD-HHMM>-<slug>/`:
 
@@ -15,7 +15,7 @@ The task folder is `<home>/tasks/<main-repo>/<YYYY-MM-DD-HHMM>-<slug>/`:
 
 1. **Read the base.** When `/task` came without a base text, ask whether there is one: an issue, a ticket pasted or linked, a note, a draft. Read it whole, comments included (they often carry what the description lacks). Then invoke the `grilling` skill (under any plugin prefix, e.g. `<plugin>:grilling`) on it until the problem, who it serves, what stays out, and the outcomes that make it done are settled. When the base text has acceptance criteria, they are the outcomes; grill the gaps.
 2. **Repos.** Ask which repos the work changes, proposing the most likely ones, and which is the main one. Create `<task>` now with the current date and time (`date +%Y-%m-%d-%H%M`) under the main repo's folder. For each repo, create a worktree inside the task folder: `git -C <origin> worktree add <task>/repos/<repo> -b <branch>`, with the branch named by the repo's convention, else by `<skill-dir>/fallback/contributing.md`. For a repo whose checkout is large (hundreds of MB), propose `git sparse-checkout set <dirs>` on the worktree, with only the folders the work touches. Read each repo's `AGENTS.md` / `CLAUDE.md` now: they do not load on their own from here.
-3. **Folder.** Write `README.md` from its template (the base text verbatim, with its link; the problem, who it serves, what stays out). `acs.yaml`, `pending.yaml` and `journal.yaml` start as `[]` (their templates only show the shape); then `task.py journal` writes J-001. Fill `repos:` in the README header, with `main: true` on the main repo.
+3. **Folder.** Write `README.md` from its template (the base text verbatim, with its link; the problem, who it serves, what stays out). `acs.yaml`, `pending.yaml` and `journal.yaml` start as `[]` (their templates only show the shape); fill `repos:` in the README header, with `main: true` on the main repo. Then `task.py <task> journal --type start --text "..." --commit` writes J-001 and commits the new folder in one call.
 4. **Facts.** Read the code the work touches and write `context/now.md` with code `NOW`: facts only, each section with an id, the current flow or structure drawn where it is the point (call tree, file tree, Mermaid).
 5. **Items.** Propose, in one message (**plan** format), the split of every outcome from step 1 (written as `AC-n`; anything beyond the base text as `X-n`) into requirements, with a first root decision for each. Only after the user confirms the split, write in this order:
    1. `acs.yaml` by hand: the items and their requirements, with no `decision` or `validations`.

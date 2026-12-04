@@ -17,7 +17,7 @@ Every entity with a status shows it in its own file. Two kinds:
 | `built` | every needed feature `done`; some validation has not `passed` |
 | `concluded` | every validation of the requirement `passed` |
 
-What each requirement still misses follows its status: `discovery` the missing root decision or validation; `deciding` each decision of its tree not `decided` (with `discuss_with` and the spikes it awaits); `decided` each decision needing code with no feature, and each linked feature not `done`; `built` each validation not `passed`. `status.py` prints it in the **Missing** column and in `--json`.
+What each requirement still misses follows its status: `discovery` the missing root decision or validation; `deciding` each decision of its tree not `decided` (with `discuss_with` and the spikes it awaits); `decided` each decision needing code with no feature, and each linked feature not `done`; `built` each validation not `passed`. `status.py` prints it on its **Open** lines, one per group of requirements sharing status and what they miss, with every concluded section reduced to a count on one summary line; `--all` prints every row with the **Missing** column; `--json` carries it too. Warnings sharing the text after their first `: ` print as one line with their prefixes joined, one per warning with `--all`.
 
 ## Folder layout
 

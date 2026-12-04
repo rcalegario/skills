@@ -1,10 +1,11 @@
 # journal.yaml - one note per relevant change, in date order. Old notes are never edited.
-# type: investigation | decision | consolidate | plan | build | validation | review | pending | correction | reorganization
-# (a guide: no script checks the type)
+# Written by `task.py <task> journal`; types in reference/format.md, Journal.
+# session: the Claude Code session that wrote the note, left out outside Claude Code.
 
 - id: J-001
   date: YYYY-MM-DD
-  type: investigation
+  type: start
   text: >
     Task folder created from the base text.
   refs: []
+  session: 00000000-0000-0000-0000-000000000000
