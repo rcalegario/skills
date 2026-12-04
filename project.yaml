@@ -25,11 +25,14 @@ features:
   - creditos-gerados-no-readme
   - instalacao-por-npx-skills
   - pre-commit-paralelo-so-com-as-suites-afetadas
-  - revisao-de-codigo-em-dois-eixos-gravada-no-review-yaml
+  - revisoes-de-codigo-escolhidas-por-arquivo-gravadas-no-review-yaml
+  - revisoes-de-etapa-ao-fechar-milestone-e-branch
   - lib-compartilhada-com-git-falso-nos-testes
   - retro-de-uma-sessao-lida-inteira
   - painel-web-local-das-tasks
   - checagens-de-texto-no-merge-pelo-framework-pre-commit
+  - merge-e-fechamento-de-tasks-com-arquivo-do-registro
+  - relatorio-de-custo-das-sessoes-por-skill
 notes: |
   Repo público rcalegario/skills, licença MIT. skills.yaml é a fonte: own (nome, teste, referências) e installed (repo, caminho, commit fixado); scripts/skills.py valida e gera os créditos.
   lib/ guarda os helpers genéricos (YAML, git, grafos) que as skills compartilham; tools/ guarda ferramentas que não são skills, hoje o task-dashboard, uma página local só de leitura das pastas do /task.
