@@ -1,6 +1,6 @@
 # Approval messages
 
-Every stop where `flow` or `task` waits for the user's yes uses one skeleton and one of four types: **question**, **plan**, **outbound**, **checklist**. The user reads many of these; the same shape every time lets them find what is asked and what a yes does without reading twice.
+Every stop where `flow` or `task` waits for the user's yes uses one skeleton and one of five types: **question**, **plan**, **outbound**, **review**, **checklist**. The user reads many of these; the same shape every time lets them find what is asked and what a yes does without reading twice.
 
 Labels below are in English. Write them in the conversation's language (`Approval` → `Aprovação`, `On approval` → `Ao aprovar`); ids, commands, paths and enum values stay as they are.
 
@@ -99,6 +99,36 @@ Body sections, in this order:
 4. **Undo**: how to take it back, or 🔴 irreversible.
 
 **On approval** runs exactly the **Action** command and records the link or result.
+
+## review
+
+To settle the outcome of review findings: every review, from any stage (spec, standards, hygiene, independent) and PR comments alike.
+
+Body: one section per review that ran, headed `**<Review>** · <range>` (`**Spec** · since 08b0cea`); a review with no finding keeps its heading with `no findings`. Inside a section the findings are cards, `blocker` first, then `should-fix`, then `nit`:
+
+```
+**R-2 · `should-fix` · `src/export.py:41` · A quote inside a value breaks the row**
+- **proposed:** `fix` → T4
+- the writer joins values with commas without quoting them, so a value holding a quote or comma
+  shifts the columns; AC2's test has no such value.
+```
+
+- The title line holds the id, the severity, `file:line` (`-` when none) and a one-line summary.
+- **proposed** is `fix` (with the task that will carry it) or `wontfix` (with the reason), by the rule:
+  - `blocker` → `fix`;
+  - `should-fix` → `fix`, unless a concrete reason not to is given on the card;
+  - `nit`, or confidence `low` → `wontfix`, with the reason.
+- Under it, one to three lines of explanation: what is wrong and why it matters.
+
+Then a **New tasks** section, one card per task the `fix` outcomes add:
+
+```
+**T4 · Quote values that hold a quote or comma**
+- **covers:** R-2, R-5
+- **commit:** `fix(export): keep columns aligned when a value holds a comma`
+```
+
+**On approval** names `flow.py finding <feature> R-n --action ...` for each finding, the tasks added to `feature.yaml`, and the commit. The closing ➡️ gives the answer form: "yes" for every proposal, or `R-3: fix`, `R-5: wontfix <reason>` to change one.
 
 ## checklist
 

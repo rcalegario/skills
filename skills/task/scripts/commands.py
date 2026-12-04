@@ -1,4 +1,5 @@
-"""commands.py - the edits of each task.py command: journal, new, decide, supersede, drop, validate, close, consolidate.
+"""commands.py - the edits of each task.py command: journal, new, decide, supersede, drop, validate, close, consolidate,
+merged, abandon.
 
 Each command edits only the lines it owns (comments and order stay), through the repo's lib/yamledit, and
 returns the line task.py prints; a Refusal is printed as an ERROR. The sync and the check that follow every
@@ -12,6 +13,8 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", ".."))
 
+from lib import ghutil  # noqa: E402
+from lib import gitutil  # noqa: E402
 from lib import yamledit as ye  # noqa: E402
 from lib import yamlio  # noqa: E402
 
@@ -40,14 +43,23 @@ def split_refs(text):
     return [r.strip() for r in (text or "").split(",") if r.strip()]
 
 
+# The journal types: the events the closing timeline shows, then `note` for any other event.
+TIMELINE_TYPES = ("start", "decision", "consolidate", "plan", "spike", "spec", "build", "validation", "review",
+                  "outbound", "pr", "merge", "finish", "abandon", "correction")
+JOURNAL_TYPES = TIMELINE_TYPES + ("note",)
+
+
 # ---------------------------------------------------------------- commands
 
 def cmd_journal(root, a):
     path = os.path.join(root, "journal.yaml")
     notes = yamlio.load(path, []) or []
     ident = yamlio.next_id([n.get("id") for n in notes if isinstance(n, dict)], "J", 3)
-    ye.append_item(path, ye.item_lines([("id", ident), ("date", yamlio.today()), ("type", a.type),
-                                  ("text", a.text), ("refs", split_refs(a.refs))]), notes)
+    fields = [("id", ident), ("date", yamlio.today()), ("type", a.type), ("text", a.text), ("refs", split_refs(a.refs))]
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if session:
+        fields.append(("session", session))
+    ye.append_item(path, ye.item_lines(fields), notes)
     return "%s journal note" % ident
 
 
@@ -174,15 +186,18 @@ def cmd_drop(root, a, active_children):
     children = sorted(active_children(root).get(a.id, []), key=lambda d: int(d.split("-")[1]))
     if children:
         raise Refusal("%s has active children %s; drop or re-parent them first" % (a.id, ", ".join(children)))
+    drop_decision(path, a.why)
+    return "%s dropped" % a.id
 
+
+def drop_decision(path, why):
     def change(lines):
         ye.put(lines, "status", "dropped")
         ye.put(lines, "date", yamlio.today(), after="status")
         has_decision = any(l.startswith("decision:") for l in lines)
-        ye.put(lines, "why", a.why, after="decision" if has_decision else "question")
+        ye.put(lines, "why", why, after="decision" if has_decision else "question")
 
     ye.edit(path, None, change, lambda d: d.get("status") == "dropped")
-    return "%s dropped" % a.id
 
 
 EVIDENCE = "validations/evidence/"
@@ -205,26 +220,30 @@ def cmd_validate(root, a):
         raise Refusal("%s is dropped: what it proved left the task" % a.id)
     if a.status in ("passed", "failed") and not (a.evidence or yamlio.load(path, {}).get("evidence", "").strip()):
         raise Refusal("%s needs --evidence: date, environment and output of the run" % a.status)
-    attachments = [evidence_name(root, f) for f in a.attach or []]
-
-    def change(lines):
-        ye.put(lines, "status", a.status)
-        ye.put(lines, "date", yamlio.today(), after="status")
-        if a.evidence:
-            ye.put(lines, "evidence", a.evidence)
-        if attachments:
-            ye.put(lines, "attachments", attachments)
-
-    ye.edit(path, None, change, lambda d: d.get("status") == a.status)
+    set_validation(path, a.status, a.evidence, [evidence_name(root, f) for f in a.attach or []])
     return "%s %s" % (a.id, a.status)
 
 
-def cmd_close(root, a):
-    path = os.path.join(root, "pending.yaml")
-    lines = ye.read_lines(path)
+def set_validation(path, state, evidence, attachments):
+    def change(lines):
+        ye.put(lines, "status", state)
+        ye.put(lines, "date", yamlio.today(), after="status")
+        if evidence:
+            ye.put(lines, "evidence", evidence)
+        if attachments:
+            ye.put(lines, "attachments", attachments)
+
+    ye.edit(path, None, change, lambda d: d.get("status") == state)
+
+
+def cmd_close(root, a, name="pending.yaml"):
+    """Close item `a.id` of root/<name>: status and closed date (and link), as pending.yaml and the
+    follow-ups.yaml of a closed task share them."""
+    path = os.path.join(root, name)
+    lines = ye.read_lines(path) if os.path.isfile(path) else []
     blocks = ye.item_blocks(lines, "id", a.id)
     if len(blocks) != 1:
-        raise Refusal("%s is not defined in pending.yaml" % a.id)
+        raise Refusal("%s is not defined in %s" % (a.id, name))
     start, end, indent = blocks[0]
     current = next(i for i in yamlio.parse("".join(lines), path) if i.get("id") == a.id).get("status")
     if current in ("done", "dropped"):
@@ -237,6 +256,119 @@ def cmd_close(root, a):
         ye.set_key(lines, start, end, indent, "link", ye.scalar(a.link), after="closed")
     ye.write_lines(path, lines, lambda d: any(i.get("id") == a.id and i.get("status") == a.status for i in d))
     return "%s %s" % (a.id, a.status)
+
+
+DEFAULT_TARGET = "main"
+
+
+def unmerged(repo, features):
+    """One line per PR or branch of README `repo` that has not reached its target; [] when it has.
+
+    A repo whose features carry a `pr:` is merged when each PR is MERGED; any other repo is a local merge,
+    merged when its branch is an ancestor of its target, or, once the branch is gone, when every task commit
+    of its features is, and none is recorded counts as not merged. A task that names its own `repo` committed
+    to another repository, so its commit is not checked here."""
+    name = str(repo.get("name"))
+    mine = [(f, feat) for f, feat in sorted(features.items()) if feat.get("repo") == name]
+    with_pr = [(f, feat.get("pr")) for f, feat in mine if feat.get("pr")]
+    if with_pr:
+        out = []
+        for feature, url in with_pr:
+            try:
+                state = ghutil.pr_state(str(url))
+            except ghutil.GhError as exc:
+                out.append("%s: PR %s could not be read: %s" % (feature, url, exc))
+                continue
+            if state != "MERGED":
+                out.append("%s: PR %s is %s" % (feature, url, state))
+        return out
+    origin, branch = repo.get("origin"), repo.get("branch")
+    target = str(repo.get("target") or DEFAULT_TARGET)
+    if not origin or not branch:
+        return ["%s: needs origin and branch in the README to check a local merge" % name]
+    origin = os.path.expanduser(str(origin))
+    if gitutil.branch_exists(origin, str(branch)):
+        if gitutil.is_ancestor(origin, str(branch), target):
+            return []
+        return ["%s: %s is not in %s" % (name, branch, target)]
+    shas = [str(t.get("sha")) for _, feat in mine
+            for t in yamlio.as_list(feat.get("tasks")) if isinstance(t, dict) and t.get("sha") and not t.get("repo")]
+    if not shas:
+        return ["%s: %s is gone and no task commit is recorded to check" % (name, branch)]
+    return ["%s: %s is gone and %s is not in %s" % (name, branch, sha, target)
+            for sha in shas if not gitutil.is_ancestor(origin, sha, target)]
+
+
+def cmd_merged(root, a, features):
+    """Write `merged: <today>` on every README repo once each one's PRs or branch reached its target.
+
+    `features(root)` is the task's features by name (status.py's load). Repos already merged are not
+    checked again; when any other repo is not merged, it writes nothing and refuses with one line each."""
+    path, lines, close = readme_header(root)
+    head = lines[1:close]
+    repos = [r for r in yamlio.as_list((yamlio.parse("".join(head), path) or {}).get("repos")) if isinstance(r, dict)]
+    if not repos:
+        raise Refusal("README.md lists no repos")
+    todo = [r for r in repos if not r.get("merged")]
+    if not todo:
+        return "merged: every repo was already recorded"
+    feats = features(root)
+    problems = [line for repo in todo for line in unmerged(repo, feats)]
+    if problems:
+        raise Refusal("not merged yet, nothing written:\n" + "\n".join(problems))
+    today = yamlio.today()
+    # last block first, so an inserted line leaves the earlier blocks where they were
+    blocks = [b for repo in todo for b in ye.item_blocks(head, "name", str(repo.get("name")))]
+    for start, end, indent in sorted(blocks, reverse=True):
+        ye.set_key(head, start, end, indent, "merged", today)
+    data = yamlio.parse("".join(head), path) or {}
+    if not all(r.get("merged") for r in yamlio.as_list(data.get("repos")) if isinstance(r, dict)):
+        raise ye.EditError("the edit to %s did not apply" % path)
+    lines[1:close] = head
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write("".join(lines))
+    return "merged: %s on %s" % (today, ", ".join(str(r.get("name")) for r in todo))
+
+
+def readme_header(root):
+    """README.md's path, its lines and the index of the --- that closes its YAML header."""
+    path = os.path.join(root, "README.md")
+    if not os.path.isfile(path):
+        raise Refusal("README.md does not exist")
+    lines = ye.read_lines(path)
+    close = ye.header_end(lines)
+    if close is None or close == -1:
+        raise Refusal("README.md has no closed YAML header")
+    return path, lines, close
+
+
+def cmd_abandon(root, a):
+    """Record the task abandoned: `abandoned` and `abandoned_why` in the README header, and every open or
+    proposed decision and every pending or failed validation dropped with the reason."""
+    path, lines, close = readme_header(root)
+    head = lines[1:close]
+    if (yamlio.parse("".join(head), path) or {}).get("abandoned"):
+        raise Refusal("the task is already abandoned")
+    today = yamlio.today()
+    ye.put(head, "abandoned", today, after="link")
+    ye.put(head, "abandoned_why", a.why, after="abandoned")
+    if str((yamlio.parse("".join(head), path) or {}).get("abandoned")) != today:
+        raise ye.EditError("the edit to %s did not apply" % path)
+    dropped = []
+    for ident in sorted(file_ids(root, "decisions", "D")):
+        dec_path = find_file(root, "decisions", ident)
+        if yamlio.load(dec_path, {}).get("status") in ("open", "proposed"):
+            drop_decision(dec_path, a.why)
+            dropped.append(ident)
+    for ident in sorted(file_ids(root, "validations", "V")):
+        val_path = find_file(root, "validations", ident)
+        if yamlio.load(val_path, {}).get("status") in ("pending", "failed"):
+            set_validation(val_path, "dropped", a.why, [])
+            dropped.append(ident)
+    lines[1:close] = head
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write("".join(lines))
+    return "abandoned: %s; dropped %s" % (today, ", ".join(dropped) or "nothing")
 
 
 def cmd_consolidate(root, a, sources_digest):

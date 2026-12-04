@@ -136,6 +136,11 @@ async function diagrams(article) {
 // each fetch, so one that a newer fetch overtook drops its result instead of writing stale text last.
 const shown = {key: null, mtime: null, el: null, run: 0};
 
+// A full refresh: the next mount fetches and renders the open doc even when its mtime did not change.
+export function forget() {
+  shown.mtime = null;
+}
+
 // Renders into the kept element; the scroll is put back once the diagrams are drawn, since they change the height.
 async function show(article, d, L, path, md, run) {
   const latest = () => shown.run === run;

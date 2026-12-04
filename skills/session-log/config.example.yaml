@@ -1,3 +1,14 @@
 # Copy to config.yaml (gitignored) and adjust.
 # out: the folder that holds one folder per day, each with one file per session.
 out: ~/Projects/home/sessions
+
+# Optional, read by report.
+# skills_dir: where the skills live (default ~/.claude/skills); their steps/ and reviews/ files name the phases.
+# skills_dir: ~/.claude/skills
+# steps: per skill, more step names typed after /<skill> (/task <slug> review) beyond its step files.
+# steps:
+#   task: [status, merge]
+# bookkeeping_repos: repos whose git add/commit count as bookkeeping, not edit.
+# bookkeeping_repos: [~/Projects/home]
+# outbound_tools: substrings of tool names counted as outbound (an MCP server that writes outside).
+# outbound_tools: [aha, atlassian]

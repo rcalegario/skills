@@ -1,8 +1,18 @@
 """The text report status.py prints, rendered from the task's collected state.
 
-render() reads no task file and not the Task: it takes collect()'s plain data and the two things collect()
-does not carry, the status of each decision and validation by id, and every root each requirement names
-(collect() keeps the first). Loaded by status.py by its file path as task_report."""
+render() reads no task file and not the Task. The compact report needs only collect()'s plain data; the full
+one also takes the two things collect() does not carry, the status of each decision and validation by id, and
+every root each requirement names (collect() keeps the first). Loaded by status.py by its file path as
+task_report."""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", ".."))
+
+from lib import modules  # noqa: E402
+
+task_route = modules.load(os.path.join(HERE, "route.py"), "task_route")
 
 
 def agenda_lines(agenda):
@@ -20,13 +30,99 @@ def agenda_lines(agenda):
     return out
 
 
-def render(state, statuses, roots):
-    """The report: step, items, requirements, features, spikes and agenda.
+def render(state, statuses, roots, full=False):
+    """The report: the compact one by default, every row with full.
 
     state is collect(); statuses is {decision or validation id: its status}, a missing id being unknown;
     roots lists, for each entry of state["requirements"] in order, the root decisions it names."""
-    step = state["step"]
-    out = ["Step: %s - %s\n" % (step["step"], step["reason"])]
+    if full:
+        return render_full(state, statuses, roots)
+    return render_compact(state)
+
+
+def render_compact(state):
+    """Step, one summary line, the open requirements grouped by status and Missing, the open features,
+    then spikes and agenda without blank lines."""
+    out = [step_line(state["step"]), "", summary_line(state)]
+    lines = open_lines(state)
+    if lines:
+        out += ["# Open"] + lines
+    out += spike_block(state["spikes"], gap=False)
+    out += agenda_block({who: [dict(e, title=short(e["title"])) for e in entries]
+                         for who, entries in state["agenda"].items()}, gap=False)
+    return "\n".join(out)
+
+
+def step_line(step):
+    """The step, its reason and the file it reads; build also names the /flow step file."""
+    return "Step: %s - %s · %s" % (step["step"], step["reason"], task_route.follow(step))
+
+
+def summary_line(state):
+    """Items and requirements concluded, and features done, out of each total; no Features without features."""
+    items = [i for i in state["items"] if i["status"] != "dropped"]
+    reqs, feats = state["requirements"], state["features"]
+    parts = ["Items %d/%d concluded" % (sum(i["status"] == "concluded" for i in items), len(items)),
+             "Requirements %d/%d concluded" % (sum(r["status"] == "concluded" for r in reqs), len(reqs))]
+    if feats:
+        parts.append("Features %d/%d done" % (sum(f["status"] == "done" for f in feats), len(feats)))
+    return " · ".join(parts)
+
+
+def open_lines(state):
+    """One line per group of open requirements sharing status and Missing, then one per feature not done."""
+    groups = {}
+    for req in state["requirements"]:
+        if req["status"] != "concluded":
+            missing = "; ".join(m["text"] for m in req["missing"])
+            groups.setdefault((req["status"], missing), []).append(req["id"])
+    lines = ["- %s (%s)%s" % (", ".join(ids), st, ": " + missing if missing else "")
+             for (st, missing), ids in groups.items()]
+    return lines + ["- %s (%s)" % (f["id"], f["status"]) for f in state["features"] if f["status"] != "done"]
+
+
+def warning_lines(warnings):
+    """One line per warning text, the prefixes before its first ': ' joined in order of first appearance."""
+    groups = {}
+    for w in warnings:
+        prefix, sep, text = w.partition(": ")
+        groups.setdefault(text if sep else w, []).append(prefix if sep else None)
+    return ["- %s: %s" % (", ".join(p), text) if p[0] else "- %s" % text for text, p in groups.items()]
+
+
+def short(title, width=80):
+    """The title on one line, cut to width characters plus an ellipsis; --find locates the entry."""
+    text = " ".join(str(title or "").split())
+    return text if len(text) <= width else text[:width] + "…"
+
+
+def spike_block(spikes, gap):
+    """The Spikes table; gap puts the full report's blank lines around its heading."""
+    if not spikes:
+        return []
+    rows = ["| %s | %s | %s | %s | %s |" % (s["id"], s["status"], s["where"] or "-",
+                                           ", ".join(s["decides"]), ", ".join(s["blocks"]) or "-") for s in spikes]
+    heading = "\n# Spikes\n" if gap else "# Spikes"
+    return [heading, "| Spike | Status | Where | Decides | Blocks features |", "|---|---|---|---|---|"] + rows
+
+
+def agenda_block(agenda, gap):
+    """The Agenda by person; gap puts the full report's blank lines around the heading and after each person."""
+    lines = agenda_lines(agenda)
+    if not lines:
+        return []
+    out = ["\n# Agenda\n" if gap else "# Agenda"]
+    for who in sorted(lines):
+        out.append("**%s**" % who)
+        out += ["- %s" % line for line in lines[who]]
+        if gap:
+            out.append("")
+    return out
+
+
+def render_full(state, statuses, roots):
+    """Every item, requirement and feature, with the spikes and the agenda."""
+    out = [step_line(state["step"]) + "\n"]
     out.append("# Items\n")
     out.append("| Item | Status | Requirements | Decisions decided | Validations passed |")
     out.append("|---|---|---|---|---|")
@@ -64,19 +160,6 @@ def render(state, statuses, roots):
             out.append("| %s | %s | %s | %s |" % (feat["id"], feat["status"],
                                                  ", ".join(feat["decisions"]) or "-",
                                                  ", ".join(feat["validations"]) or "-"))
-    if state["spikes"]:
-        out.append("\n# Spikes\n")
-        out.append("| Spike | Status | Where | Decides | Blocks features |")
-        out.append("|---|---|---|---|---|")
-        for spike in state["spikes"]:
-            out.append("| %s | %s | %s | %s | %s |" % (
-                spike["id"], spike["status"], spike["where"] or "-",
-                ", ".join(spike["decides"]), ", ".join(spike["blocks"]) or "-"))
-    agenda = agenda_lines(state["agenda"])
-    if agenda:
-        out.append("\n# Agenda\n")
-        for who in sorted(agenda):
-            out.append("**%s**" % who)
-            out += ["- %s" % line for line in agenda[who]]
-            out.append("")
+    out += spike_block(state["spikes"], gap=True)
+    out += agenda_block(state["agenda"], gap=True)
     return "\n".join(out)

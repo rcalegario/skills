@@ -54,6 +54,12 @@ def test_consolidate_plan_and_finish_phrases():
     assert text("finish", [b("a", "repo", "worktree"), b("b", "repo", "worktree")]) == "2 worktrees left (a, b)"
 
 
+def test_merge_phrases_and_verbs():
+    assert text("merge", [b("skills", "repo", "unmerged")]) == "skills not merged"
+    assert text("merge", [b("a", "repo", "unmerged"), b("b", "repo", "unmerged")]) == "2 repos not merged (a, b)"
+    assert verbs("merge", [b("skills", "repo", "unmerged")]) == [("Merge", "skills", "")]
+
+
 def test_unknown_kind_falls_back_to_the_reason():
     assert text("build", [b("F1.1-a", "feature", "review"), b("x", "gadget", "odd")], "raw words") == "raw words"
     assert text("consolidate", [b("brief.md", "brief", "torn")], "raw words") == "raw words"
@@ -63,8 +69,8 @@ def test_unknown_kind_falls_back_to_the_reason():
         == "every feature has a PR; worktrees remain: none listed"
 
 
-def test_done_has_no_text():
-    assert text("done", [], "no repo has a worktree") == ""
+def test_close_reads_ready_to_close():
+    assert text("close", [], "no repo has a worktree") == "ready to close"
 
 
 def test_hover_is_the_reason_word_for_word():
@@ -74,7 +80,7 @@ def test_hover_is_the_reason_word_for_word():
 
 
 def test_failures_win_on_any_step():
-    for step in ("decide", "build", "done"):
+    for step in ("decide", "build", "close"):
         got = summary.reason({"step": step, "reason": "r", "blockers": [], "your_turn": False}, ["one is wrong"])
         assert got == {"text": "1 check failure", "hover": "one is wrong", "failed": True}
 
@@ -163,9 +169,8 @@ def test_unknown_blocker_reads_resolve():
     assert verbs("decide", [b("D-09", "decision", "open")]) == [("Decide", "D-09", "")]
 
 
-def test_done_has_no_next():
-    assert acts("done", []) == []
-    assert acts("done", [b("skills", "repo", "worktree")]) == []
+def test_close_has_no_next():
+    assert acts("close", []) == []
 
 
 # Check groups: status.py's failures and warnings by kind, in plain words, for the Checks card.

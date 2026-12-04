@@ -28,15 +28,10 @@ Every sub-agent reports findings in this shape, so the report is uniform and ste
 | `medium` | Likely wrong, but it depends on context the reviewer could not fully see. |
 | `low` | A suspicion. Say so, and say what would settle it. |
 
-## Source per axis
+## Source
 
-The `Source` is the value `flow.py finding --source` accepts:
+The `Source` is the one your brief names (`spec-review`, `standards-review`, ...): a value `flow.py finding --source` accepts.
 
-| Axis | Source |
-|---|---|
-| Spec | `spec-review` |
-| Standards | `standards-review` |
+## A clean review
 
-## Under each axis
-
-A clean axis says "no findings". An axis that could not run (no spec) says why and is not counted as clean.
+A review with no finding says "no findings". A review that could not run says why and is not counted as clean.

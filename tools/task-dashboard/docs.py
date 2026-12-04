@@ -5,8 +5,12 @@ path is in that list, so no name given from outside is ever joined into a path.
 """
 import os
 import re
+import sys
 
 import yaml
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", ".."))
+from lib import yamlio  # noqa: E402
 
 # A block between a first line "---" and the next "---" line. It is front matter only when it reads as a YAML
 # mapping (or is empty), so a document that opens with a horizontal rule keeps its text.
@@ -20,7 +24,7 @@ def without_front_matter(text):
     if not found:
         return text
     try:
-        data = yaml.safe_load(found.group(1) or "")
+        data = yamlio.load_text(found.group(1) or "")
     except yaml.YAMLError:
         return text
     return text[found.end():] if data is None or isinstance(data, dict) else text

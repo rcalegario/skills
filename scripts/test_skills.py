@@ -155,6 +155,7 @@ HOOK_CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fil
 
 
 RUNNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "precommit.py")
+LIB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib")
 
 
 def git(root, *args, env=None):
@@ -166,14 +167,17 @@ def git(root, *args, env=None):
 
 @pytest.fixture(scope="session")
 def hooked_base(tmp_path_factory):
-    """A repository with this hook config, skills.py and precommit.py, committed once for the session,
-    with the pre-commit framework installed as its hook."""
+    """A repository with this hook config, skills.py and precommit.py and the lib modules skills.py reads
+    YAML through, committed once for the session, with the pre-commit framework installed as its hook."""
     pre_commit = shutil.which("pre-commit")
     assert pre_commit, "pre-commit is not on PATH: install it as SETUP.md says"
     root = make_repo(tmp_path_factory.mktemp("hooked"))
     (root / "scripts").mkdir()
     shutil.copy(SCRIPT, root / "scripts" / "skills.py")
     shutil.copy(RUNNER, root / "scripts" / "precommit.py")
+    (root / "lib").mkdir()
+    for module in ("__init__.py", "yamlio.py"):
+        shutil.copy(os.path.join(LIB, module), root / "lib" / module)
     shutil.copy(HOOK_CONFIG, root / ".pre-commit-config.yaml")
     write_credits(root)
     git(root, "init", "-q")
@@ -435,7 +439,7 @@ def test_hook_starts_uv_twice_whatever_the_skills(hooked, tmp_path):
     extra = "".join('  - name: %s\n    test: "true"\n    references: []\n' % n for n in ("gamma", "delta"))
     (root / "skills.yaml").write_text(GOOD.replace("installed: []\n", extra + "installed: []\n"))
     write_credits(root)
-    (root / "lib").mkdir()
+    (root / "lib").mkdir(exist_ok=True)
     (root / "lib" / "test.cmd").write_text("true\n")
     (root / "lib" / "__init__.py").write_text("# touched\n")
     bin_dir, log = tmp_path / "fakebin", tmp_path / "uv.log"

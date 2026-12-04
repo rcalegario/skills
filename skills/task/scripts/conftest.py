@@ -23,6 +23,11 @@ FILES = {
 }
 
 
+@pytest.fixture(autouse=True)
+def no_session_id(monkeypatch):
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+
+
 @pytest.fixture
 def task(tmp_path):
     root = tmp_path / "app" / "2026-11-20-1000-x"

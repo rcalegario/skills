@@ -1,6 +1,8 @@
 """Tests for task.py, through its CLI. Run: python -m pytest <skill-dir>/scripts -q"""
+import argparse
 import datetime
 import os
+import re
 import sys
 
 import pytest
@@ -10,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import status  # noqa: E402
 import task as task_cli  # noqa: E402
 from test_status import ACS, D01, D02, MAIN_README, V01, open_items, requirements, write  # noqa: E402
+from lib import fakegh, fakegit  # noqa: E402  (on sys.path through task.py)
 
 TODAY = datetime.date.today().isoformat()
 # BRIEF-2 of the folder fixture: its one item and requirement, rooted at D-01
@@ -45,6 +48,33 @@ def test_journal_appends_the_next_id_with_today(folder):
     assert (folder / "journal.yaml").read_text().startswith("# journal\n\n- id: J-001\n")
 
 
+SESSION = "5c0f6c6c-5e54-4c0a-b8a4-f813f70451ca"
+
+
+def test_journal_records_the_session_id(folder, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", SESSION)
+    assert run(folder, "journal", "--type", "note", "--text", "x") == 0
+    assert list(load(folder, "journal.yaml")[-1].items())[-1] == ("session", SESSION)
+
+
+def test_note_records_the_session_id(folder, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", SESSION)
+    assert run(folder, "new", "pending", "--with", "me", "--action", "A", "--note", "Asked") == 0
+    note = load(folder, "journal.yaml")[-1]
+    assert note["text"] == "Asked"
+    assert list(note.items())[-1] == ("session", SESSION)
+
+
+@pytest.mark.parametrize("value", [None, ""])
+def test_journal_without_a_session_id_has_no_session(folder, monkeypatch, capsys, value):
+    if value is not None:
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", value)
+    assert run(folder, "journal", "--type", "note", "--text", "x") == 0
+    assert "session" not in load(folder, "journal.yaml")[-1]
+    assert "session" not in (folder / "journal.yaml").read_text(encoding="utf-8")
+    assert capsys.readouterr().out.startswith("J-002 journal note\n")
+
+
 def start_folder(tmp_path):
     """The folder as step 3 of start leaves it: a filled README and the three YAML lists empty."""
     root = tmp_path / "iac" / "2026-11-15-1430-metrics-base-image"
@@ -56,19 +86,57 @@ def start_folder(tmp_path):
 
 def test_journal_takes_the_first_note_in_a_folder_made_by_start(tmp_path, capsys):
     root = start_folder(tmp_path)
-    assert run(root, "journal", "--type", "investigation", "--text", "Task folder created.") == 0
+    assert run(root, "journal", "--type", "note", "--text", "Task folder created.") == 0
     assert [n["id"] for n in load(root, "journal.yaml")] == ["J-001"]
     capsys.readouterr()
     assert status.main([str(root)]) == 0
     assert capsys.readouterr().out.rstrip().endswith("No failures.")
 
 
+def test_journal_refuses_a_type_outside_the_set(tmp_path, capsys):
+    root = start_folder(tmp_path)
+    for kind in ("progress", "decided"):
+        try:
+            code = run(root, "journal", "--type", kind, "--text", "x")
+        except SystemExit as exc:
+            code = exc.code
+        assert code == 2
+        assert "invalid choice: '%s'" % kind in capsys.readouterr().err
+    assert load(root, "journal.yaml") == []
+
+
 def test_a_folder_without_acs_yaml_is_refused(tmp_path, capsys):
     root = start_folder(tmp_path)
     (root / "acs.yaml").unlink()
-    assert run(root, "journal", "--type", "investigation", "--text", "x") == 2
-    assert "has no acs.yaml; not a task folder" in capsys.readouterr().out
+    assert run(root, "journal", "--type", "note", "--text", "x") == 2
+    assert capsys.readouterr().out.startswith("Target: not a task - folder ")
     assert load(root, "journal.yaml") == []
+
+
+@pytest.mark.parametrize("args, kind", [
+    (("new", "decision", "x", "--title", "T", "--question", "Q", "--born-from", "D-01"), "decision"),
+    (("validate", "V-01", "--status", "passed", "--evidence", "ok"), "validation"),
+    (("new", "pending", "--with", "me", "--action", "A"), "note"),
+    (("new", "pending", "--with", "me", "--action", "A", "--note-type", "outbound"), "outbound"),
+])
+def test_note_writes_the_journal_with_the_command_type(folder, args, kind):
+    run(folder, *args, "--note", "Why it changed", "--note-refs", "D-01,AC-1")
+    note = load(folder, "journal.yaml")[-1]
+    assert note == {"id": "J-002", "date": datetime.date.today(), "type": kind, "text": "Why it changed",
+                    "refs": ["D-01", "AC-1"]}
+
+
+def test_note_on_a_spike_run_is_a_spike(folder):
+    run(folder, "new", "validation", "probe", "--title", "T", "--how", "H", "--expected", "E", "--decides", "D-01")
+    run(folder, "validate", "V-02", "--status", "passed", "--evidence", "ok", "--note", "Probed")
+    assert load(folder, "journal.yaml")[-1]["type"] == "spike"
+
+
+def test_a_refused_command_writes_no_note(folder, capsys):
+    before = text(folder, "journal.yaml")
+    assert run(folder, "decide", "D-01", "--decision", "Y", "--why", "Z", "--note", "Changed") == 1
+    assert "ERROR" in capsys.readouterr().out
+    assert text(folder, "journal.yaml") == before
 
 
 def text(root, rel):
@@ -545,6 +613,187 @@ def test_sync_inserts_both_blocks_into_a_brief_with_neither(folder):
         assert (folder / "brief.md").read_bytes().decode("utf-8") == want.replace("\n", nl)
 
 
+# task.py merged: records when every PR or local branch reached its target.
+PR = "https://github.com/o/skills/pull/%d"
+MERGE_FEATURE = ("id: {id}\ntitle: T\nrepo: {repo}\nsize: S\nstatus: done\n{pr}"
+                 "story:\n  decisions: [D-01]\n  validations: [V-01]\n"
+                 "tasks:\n{tasks}")
+
+
+def merge_folder(tmp_path, repos, features):
+    """A task under tmp_path/skills whose README lists `repos` (dicts) and whose features are
+    {id: (repo, pr url or None, [task shas])}."""
+    root = tmp_path / "skills" / "2026-11-20-1000-x"
+    header = "".join("  - " + "\n    ".join("%s: %s" % kv for kv in r.items()) + "\n" for r in repos)
+    write(root, "README.md", "---\nid: 2026-11-20-1000-x\ntitle: X\nrepos:\n%s---\n\n# X\n" % header)
+    write(root, "acs.yaml", ACS)
+    write(root, "decisions/D-01-source.yaml", D01)
+    write(root, "validations/V-01-published.yaml", V01)
+    write(root, "journal.yaml", "[]\n")
+    write(root, "pending.yaml", "[]\n")
+    for fid, (repo, pr, shas) in features.items():
+        tasks = "".join("  - id: T%d\n    status: done\n    sha: \"%s\"\n" % (i + 1, s) for i, s in enumerate(shas))
+        write(root, ".specs/features/%s/feature.yaml" % fid,
+              MERGE_FEATURE.format(id=fid, repo=repo, pr="pr: %s\n" % pr if pr else "", tasks=tasks or "  []\n"))
+    return root
+
+
+def origin(fake, path, merged_into=(), delete=False):
+    """A fake repository at `path` with branch feat/x holding one commit, merged into each branch of
+    `merged_into` (main is made first; others are cut from it before the merge); returns that commit's sha."""
+    path.mkdir(parents=True)
+    fake.init(path, [])
+    for target in merged_into:
+        if target != "main":
+            fake.branch(path, target)
+    fake.branch(path, "feat/x")
+    fake.checkout(path, "feat/x")
+    sha = fake.commit(path, "feat: work")
+    for target in merged_into:
+        fake.checkout(path, target)
+        fake.merge(path, "feat/x", "Merge feat/x")
+    fake.checkout(path, "main")
+    if delete:
+        fake.delete_branch(path, "feat/x")
+    return sha
+
+
+def repo_entry(name, origin_path, **extra):
+    entry = {"name": name, "origin": str(origin_path).replace("\\", "/"), "worktree": "repos/%s" % name,
+             "branch": "feat/x"}
+    entry.update(extra)
+    return entry
+
+
+def merged_dates(root):
+    return {r["name"]: r.get("merged") for r in status.Task(str(root)).repos()}
+
+
+def test_merged_records_date_when_all_merged(tmp_path, monkeypatch, capsys):
+    git, gh = fakegit.install(monkeypatch), fakegh.install(monkeypatch)
+    origin(git, tmp_path / "o-app", merged_into=["custom"])
+    gh.pr(PR % 1, "MERGED")
+    root = merge_folder(tmp_path, [repo_entry("skills", tmp_path / "o-skills", main="true"),
+                                   repo_entry("app", tmp_path / "o-app", target="custom")],
+                        {"F1.1-a": ("skills", PR % 1, []), "F1.2-b": ("app", None, [])})
+    before = (root / "README.md").read_text(encoding="utf-8")
+    assert run(root, "merged") == 0, capsys.readouterr().out
+    assert merged_dates(root) == {"skills": datetime.date.today(), "app": datetime.date.today()}
+    after = (root / "README.md").read_text(encoding="utf-8")
+    assert after.replace("    merged: %s\n" % TODAY, "") == before
+    assert "merged: %s on skills, app" % TODAY in capsys.readouterr().out
+
+
+def test_merged_refuses_open_or_closed_pr(tmp_path, monkeypatch, capsys):
+    fakegit.install(monkeypatch)
+    gh = fakegh.install(monkeypatch)
+    gh.pr(PR % 1, "OPEN")
+    gh.pr(PR % 2, "CLOSED")
+    gh.pr(PR % 3, "MERGED")
+    root = merge_folder(tmp_path, [repo_entry("skills", tmp_path / "o", main="true")],
+                        {"F1.1-a": ("skills", PR % 1, []), "F1.2-b": ("skills", PR % 2, []),
+                         "F1.3-c": ("skills", PR % 3, [])})
+    before = (root / "README.md").read_text(encoding="utf-8")
+    assert run(root, "merged") == 1
+    out = capsys.readouterr().out
+    assert "F1.1-a: PR %s is OPEN" % (PR % 1) in out
+    assert "F1.2-b: PR %s is CLOSED" % (PR % 2) in out
+    assert "F1.3-c" not in out
+    assert (root / "README.md").read_text(encoding="utf-8") == before
+
+
+def test_merged_refuses_branch_outside_target(tmp_path, monkeypatch, capsys):
+    git = fakegit.install(monkeypatch)
+    fakegh.install(monkeypatch)
+    origin(git, tmp_path / "o", merged_into=[])
+    root = merge_folder(tmp_path, [repo_entry("skills", tmp_path / "o", main="true")],
+                        {"F1.1-a": ("skills", None, [])})
+    before = (root / "README.md").read_text(encoding="utf-8")
+    assert run(root, "merged") == 1
+    assert "skills: feat/x is not in main" in capsys.readouterr().out
+    assert (root / "README.md").read_text(encoding="utf-8") == before
+
+
+def test_merged_checks_task_commits_when_branch_gone(tmp_path, monkeypatch, capsys):
+    git = fakegit.install(monkeypatch)
+    fakegh.install(monkeypatch)
+    done = origin(git, tmp_path / "done", merged_into=["main"], delete=True)
+    root = merge_folder(tmp_path / "a", [repo_entry("skills", tmp_path / "done", main="true")],
+                        {"F1.1-a": ("skills", None, [done])})
+    assert run(root, "merged") == 0, capsys.readouterr().out
+    assert merged_dates(root) == {"skills": datetime.date.today()}
+
+    lost = origin(git, tmp_path / "lost", merged_into=[], delete=True)
+    root = merge_folder(tmp_path / "b", [repo_entry("skills", tmp_path / "lost", main="true")],
+                        {"F1.1-a": ("skills", None, [lost])})
+    capsys.readouterr()
+    assert run(root, "merged") == 1
+    assert "skills: feat/x is gone and %s is not in main" % lost in capsys.readouterr().out
+    assert merged_dates(root) == {"skills": None}
+
+
+def test_merged_skips_task_commits_of_another_repo(tmp_path, monkeypatch, capsys):
+    git = fakegit.install(monkeypatch)
+    fakegh.install(monkeypatch)
+    done = origin(git, tmp_path / "done", merged_into=["main"], delete=True)
+    root = merge_folder(tmp_path, [repo_entry("skills", tmp_path / "done", main="true")],
+                        {"F1.1-a": ("skills", None, [done])})
+    feature = root / ".specs/features/F1.1-a/feature.yaml"
+    with open(feature, "a", encoding="utf-8") as f:  # a task committed to the home, which main never holds
+        f.write("  - id: T2\n    status: done\n    repo: C:/projects/home\n    sha: \"abc1234\"\n")
+    assert run(root, "merged") == 0, capsys.readouterr().out
+    assert merged_dates(root) == {"skills": datetime.date.today()}
+
+
+def test_merged_refuses_gone_branch_without_task_commits(tmp_path, monkeypatch, capsys):
+    git = fakegit.install(monkeypatch)
+    fakegh.install(monkeypatch)
+    origin(git, tmp_path / "o", merged_into=[], delete=True)
+    root = merge_folder(tmp_path, [repo_entry("skills", tmp_path / "o", main="true")],
+                        {"F1.1-a": ("skills", None, []), "F1.2-b": ("other", None, ["abc1234"])})
+    before = (root / "README.md").read_text(encoding="utf-8")
+    assert run(root, "merged") == 1
+    assert "skills: feat/x is gone and no task commit is recorded to check" in capsys.readouterr().out
+    assert (root / "README.md").read_text(encoding="utf-8") == before
+
+
+def test_merged_defaults_target_to_main(tmp_path, monkeypatch, capsys):
+    git = fakegit.install(monkeypatch)
+    fakegh.install(monkeypatch)
+    origin(git, tmp_path / "in-main", merged_into=["main"])
+    root = merge_folder(tmp_path / "a", [repo_entry("skills", tmp_path / "in-main", main="true")],
+                        {"F1.1-a": ("skills", None, [])})
+    assert run(root, "merged") == 0, capsys.readouterr().out
+
+    origin(git, tmp_path / "in-custom", merged_into=["custom"])
+    root = merge_folder(tmp_path / "b", [repo_entry("skills", tmp_path / "in-custom", main="true")],
+                        {"F1.1-a": ("skills", None, [])})
+    capsys.readouterr()
+    assert run(root, "merged") == 1
+    assert "skills: feat/x is not in main" in capsys.readouterr().out
+
+
+def test_abandon_records_the_reason_and_drops_what_is_open(tmp_path, capsys):
+    root = merge_folder(tmp_path, [repo_entry("skills", tmp_path / "o", main="true")], {"F1.1-a": ("skills", None, [])})
+    write(root, "decisions/D-02-name.yaml", D02)
+    write(root, "validations/V-02-spike.yaml", "id: V-02\ntitle: S\nstatus: failed\ndecides: [D-02]\nhow: h\n")
+    assert run(root, "abandon", "--why", "Costs more than it saves.") == 0, capsys.readouterr().out
+    assert "abandoned: %s; dropped D-02, V-01, V-02" % TODAY in capsys.readouterr().out
+    readme = status.Task(str(root)).readme()
+    assert (readme["abandoned"], readme["abandoned_why"]) == (datetime.date.today(), "Costs more than it saves.")
+    assert load(root, "decisions/D-01-source.yaml")["status"] == "decided"
+    d02 = load(root, "decisions/D-02-name.yaml")
+    assert (d02["status"], d02["why"].strip()) == ("dropped", "Costs more than it saves.")
+    for rel in ("validations/V-01-published.yaml", "validations/V-02-spike.yaml"):
+        v = load(root, rel)
+        assert (v["status"], v["evidence"].strip()) == ("dropped", "Costs more than it saves.")
+
+    before = (root / "README.md").read_text(encoding="utf-8")
+    assert run(root, "abandon", "--why", "Again.") == 1
+    assert "ERROR: the task is already abandoned" in capsys.readouterr().out
+    assert (root / "README.md").read_text(encoding="utf-8") == before
+
+
 # The router (SKILL.md) names a file for every step and every command the scripts know.
 SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -557,18 +806,93 @@ def router_section(heading):
 
 
 def test_router_names_a_file_for_every_step():
-    import re
     source = open(os.path.join(SKILL_DIR, "scripts", "step.py"), encoding="utf-8").read()
-    steps = (set(re.findall(r'at\("(\w+)"', source)) - {"done"}) | {"start", "resume"}
+    steps = set(re.findall(r'at\("(\w+)"', source)) | {"start", "resume"}
+    assert "done" not in steps, "step.py still gives done: a finished task goes to close"
     rows = dict(re.findall(r"^\| `(\w+)` \| `(steps/[\w.-]+)` \|", router_section("Steps"), re.M))
     assert steps <= set(rows), "steps with no row in the router: %s" % sorted(steps - set(rows))
     missing = sorted(f for f in set(rows.values()) if not os.path.isfile(os.path.join(SKILL_DIR, f)))
     assert not missing, "the router names files that do not exist: %s" % missing
 
 
+def test_router_has_free_text_table():
+    source = open(os.path.join(SKILL_DIR, "scripts", "route.py"), encoding="utf-8").read()
+    routes = set(re.findall(r'Route\("(\w+)', source))
+    assert routes == {"step", "feedback", "continue", "question", "item", "none"}
+    section = router_section("Free text")
+    rows = set(re.findall(r"^\| `(\w+)", section, re.M))
+    assert routes <= rows, "routes with no row: %s" % sorted(routes - rows)
+    for kind in ("a question", "a request", "a fact", "new work", "mid-session"):
+        assert kind in section, kind
+    assert "write nothing unless the answer brings a new fact, which goes to `context/` and the journal" in section
+    resume = open(os.path.join(SKILL_DIR, "steps", "resume.md"), encoding="utf-8").read()
+    assert '`status.py <target> --text "' in resume and "Free text" in resume
+
+
+def test_router_names_a_file_for_every_command():
+    rows = dict(re.findall(r"^\| `(\w+)` \| `(steps/[\w.-]+)` \|", router_section("Steps"), re.M))
+    route_doc = open(os.path.join(SKILL_DIR, "docs", "route.md"), encoding="utf-8").read()
+    for name, command in status.commands().items():
+        if command["read"] is None:
+            continue
+        assert rows.get(name) == command["read"], name
+        assert os.path.isfile(os.path.join(SKILL_DIR, command["read"])), command["read"]
+        if name not in status.task_step.STEP_FILES:
+            assert "`%s`" % name in route_doc, "docs/route.md leaves out the command %s" % name
+    assert status.commands()["feedback"]["read"] == "steps/feedback.md"
+
+
+def feedback_steps():
+    text = open(os.path.join(SKILL_DIR, "steps", "feedback.md"), encoding="utf-8").read()
+    return {int(n): body for n, body in re.findall(r"^(\d+)\. (.*?)(?=^\d+\. |\Z)", text, re.M | re.S)}
+
+
+def test_feedback_step_reads_threads_base_and_ci():
+    steps = feedback_steps()
+    assert "the text names" in steps[1] and "`pr:`" in steps[1]
+    for read in ("fetch_comments.py --pr <n>", "gh pr view <n> --json baseRefName,mergeable,mergeStateStatus",
+                 "gh pr checks <n>"):
+        assert read in steps[2], read
+
+
+def test_feedback_step_records_a_round_feature():
+    record = feedback_steps()[3]
+    assert "flow.py new <F-id>-pr<n>-comments" in record and "--stage-reviews" in record
+    assert "`<F-id>-pr<n>-comments-2`" in record
+    assert "--source pr-comment --comment-id <id>" in record and "number at the end of its `url`" in record
+    assert "--source ci" in record
+    triage = feedback_steps()[4]
+    assert "**review** format" in triage and "--action fix --task T<n>" in triage
+
+
+def test_feedback_step_sends_only_outbound():
+    steps = feedback_steps()
+    sends = [n for n, body in steps.items() if re.search(r"push|thread_action\.py|gh pr comment", body)]
+    assert sends and all("**outbound**" in steps[n] for n in sends), sends
+    assert "locally" in steps[5] and "**outbound**" not in steps[5]
+    last = steps[max(steps)]
+    assert "flow.py finish <round>" in last and "journal" in last and "--commit" in last
+
+
+def test_merge_reads_an_open_pr_before_stopping():
+    text = open(os.path.join(SKILL_DIR, "steps", "finish.md"), encoding="utf-8").read()
+    merge = text.split("## merge\n", 1)[1].split("\n## ", 1)[0]
+    assert "reviewDecision" not in merge
+    reads = [merge.index(r) for r in ("gh pr view <n> --json mergeStateStatus", "gh pr checks <n>",
+                                      "fetch_comments.py --pr <n>")]
+    to_feedback, stop = merge.index("go to `steps/feedback.md`"), merge.index("waits on its reviewer: say so and stop")
+    assert max(reads) < to_feedback < stop
+
+
+def test_router_step_files_match_status():
+    rows = dict(re.findall(r"^\| `(\w+)` \| `(steps/[\w.-]+)` \|", router_section("Steps"), re.M))
+    files = status.task_step.STEP_FILES
+    assert {s: rows.get(s) for s in files} == files
+    for flow in status.task_step.FLOW_FILES.values():
+        assert os.path.isfile(os.path.join(SKILL_DIR, "..", "flow", flow)), flow
+
+
 def test_router_names_every_command_and_option():
-    import re
-    import argparse
     spans = [s.replace("\\|", "|") for s in re.findall(r"`(task\.py <task> [^`]*)`", router_section("Writing the files"))]
 
     def subcommands(parser):
@@ -577,6 +901,7 @@ def test_router_names_every_command_and_option():
     def options(parser):
         return {o for a in parser._actions for o in a.option_strings if o not in ("-h", "--help")}
 
+    shared = [s for s in spans if s.startswith("task.py <task> <command>")]
     commands = {}
     for name, parser in subcommands(task_cli.build_parser()).items():
         kinds = subcommands(parser)
@@ -584,8 +909,62 @@ def test_router_names_every_command_and_option():
     for command, parser in commands.items():
         named = [s for s in spans if re.match(r"task\.py <task> %s(\s|$)" % re.escape(command), s)]
         assert named, "the router names no `task.py <task> %s`" % command
-        absent = sorted(o for o in options(parser) if not any(o in s for s in named))
+        absent = sorted(o for o in options(parser) if not any(o in s for s in named + shared))
         assert not absent, "the router's `%s` leaves out %s" % (command, absent)
+
+
+def test_router_names_every_close_command():
+    import close as close_cli
+    router = open(os.path.join(SKILL_DIR, "SKILL.md"), encoding="utf-8").read()
+    sub = next(a for a in close_cli.build_parser()._actions if isinstance(a, argparse._SubParsersAction))
+    folder = {"restore": "<closed-folder>"}  # restore runs on the closed folder, once the task folder is gone
+    absent = sorted(c for c in sub.choices if "`close.py %s %s" % (folder.get(c, "<task>"), c) not in router)
+    assert not absent, "the router names no `close.py <task|closed-folder> <command>` for %s" % absent
+    spans = re.findall(r"`(close\.py [^`]*)`", router)
+    top = {o for a in close_cli.build_parser()._actions for o in a.option_strings if o not in ("-h", "--help")}
+    absent = sorted(o for o in top if not any(re.search(re.escape(o) + r"(\s|\]|$)", s) for s in spans))
+    assert not absent, f"the router names no `close.py ...` with {absent}"
+    steps = open(os.path.join(SKILL_DIR, "steps", "close.md"), encoding="utf-8").read()
+    first = steps.split("\n1. ", 1)[1].split("\n", 1)[0]
+    assert "close.py <task> check" in first, "steps/close.md does not start with the check"
+
+
+def test_close_steps_write_before_remove():
+    steps = open(os.path.join(SKILL_DIR, "steps", "close.md"), encoding="utf-8").read()
+    numbered = steps.split("\n1. ", 1)[1]
+    order = [numbered.index("close.py <task> %s" % c) for c in ("archive", "write", "remove")]
+    assert order == sorted(order), "steps/close.md runs archive, write and remove out of order"
+    between = numbered[order[1]:order[2]]
+    for needed in ("TODO", "Summary", "Lessons", "commit", "**outbound**"):
+        assert needed in between, "steps/close.md says nothing of %s between write and remove" % needed
+    run_remove = numbered.rindex("close.py <task> remove")  # the step that runs it, after the one that asks
+    remove_step = numbered[numbered.rindex("\n", 0, run_remove):run_remove]
+    assert "Only after that yes" in remove_step, "steps/close.md runs remove without waiting for the yes"
+    preview_step = numbered[numbered.index("close.py <task> preview"):numbered.index("\n4. ")]
+    assert "BRIEF-4" in preview_step and "follow-up" in preview_step, \
+        "steps/close.md does not list the proposed follow-ups with the preview"
+    assert "current state of the project" in preview_step and "task.py <task> close P-n" in preview_step, \
+        "steps/close.md does not check the open items against the project before carrying them on"
+    assert "close.py <closed-folder> restore" in steps
+    for doc, names in (("docs/close.md", ("<task> write", "<task> remove", "<closed-folder> restore")),
+                       ("reference/format.md", ("closed.md", "follow-ups.yaml", "manifest.yaml", "files.zip"))):
+        text = open(os.path.join(SKILL_DIR, *doc.split("/")), encoding="utf-8").read()
+        assert all(n in text for n in names), "%s leaves out one of %s" % (doc, names)
+
+
+def test_close_steps_preview_before_archive():
+    steps = open(os.path.join(SKILL_DIR, "steps", "close.md"), encoding="utf-8").read()
+    numbered = [s for s in steps.split("\n") if s[:1].isdigit() and ". " in s[:4]]
+
+    def step_of(text):
+        found = [i for i, s in enumerate(numbered) if text in s]
+        assert found, "steps/close.md names no %s" % text
+        return found[0]
+    check, preview, archive = (step_of("close.py <task> %s" % c) for c in ("check", "preview", "archive"))
+    assert check < preview < archive, "steps/close.md runs the check, then preview, then archive"
+    between = numbered[preview:archive + 1]
+    assert any("yes" in s for s in between), "steps/close.md archives without asking for the user's yes"
+    assert "--exclude" in numbered[archive], "steps/close.md does not pass the preview's globs to archive"
 
 
 # The Aha extension only adds to the steps: it repeats no base rule and has a section per step.

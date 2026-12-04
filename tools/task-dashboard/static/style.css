@@ -4,9 +4,9 @@
   /* requirement and item statuses, from least to most done */
   --s-discovery: #b9b8b2; --s-deciding: #d4932c; --s-decided: #5b8def; --s-built: #8a63d2; --s-concluded: #2e9d57;
   --s-dropped: #e3e2de;
-  /* /task steps, along the chain decide → done (spike a detour), then legacy and error */
+  /* /task steps, along the chain decide → close (spike a detour), then legacy and error */
   --step-decide: #3d6fd6; --step-consolidate: #178aa8; --step-plan: #6b5bd2; --step-spike: #9b51c9;
-  --step-build: #c48a0e; --step-review: #d66a1f; --step-pr: #c2458a; --step-finish: #1f9e8c; --step-done: #2e9d57;
+  --step-build: #c48a0e; --step-review: #d66a1f; --step-pr: #c2458a; --step-merge: #5a7184; --step-finish: #1f9e8c; --step-close: #2e9d57;
   --step-legacy: #8a8984; --step-error: #b42318;
   --off-bg: #ecebe8;
 }
@@ -16,7 +16,7 @@
           --s-discovery: #5d5c58; --s-deciding: #c98a2a; --s-decided: #5b8def; --s-built: #9a7ae0; --s-concluded: #3fae68;
           --s-dropped: #33322f;
           --step-decide: #7aa2ff; --step-consolidate: #4cc3df; --step-plan: #a597ff; --step-spike: #d18cf0;
-          --step-build: #f0bf4c; --step-review: #ff9a5c; --step-pr: #f27ab8; --step-finish: #4fd1bd; --step-done: #6fd893;
+          --step-build: #f0bf4c; --step-review: #ff9a5c; --step-pr: #f27ab8; --step-merge: #93aec4; --step-finish: #4fd1bd; --step-close: #6fd893;
           --step-legacy: #9a9993; --step-error: #ff8a80;
           --off-bg: #2a2a28; }
 }
@@ -50,6 +50,12 @@ h2 .count { text-transform: none; letter-spacing: 0; font-weight: normal; }
 .refresh.busy svg { animation: spin 1s linear infinite; }
 .refresh.busy .ring { stroke-dashoffset: 66; transition: none; }
 .refresh:focus-visible { outline: 2px solid var(--accent); border-radius: 50%; }
+.refresh:disabled { cursor: progress; }
+.refresh-full { padding: 3px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+                color: var(--accent); font-family: inherit; font-size: 12px; line-height: 1.2; cursor: pointer; }
+.refresh-full:hover:not(:disabled) { border-color: var(--accent); }
+.refresh-full:disabled { opacity: .5; cursor: progress; }
+.refresh-full:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #next { min-width: 130px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .refresh.busy svg { animation: none; } }
@@ -109,8 +115,8 @@ h2 .count { text-transform: none; letter-spacing: 0; font-weight: normal; }
                    background: var(--c); margin-right: 6px; vertical-align: 0; }
 .step-decide { --c: var(--step-decide); } .step-consolidate { --c: var(--step-consolidate); }
 .step-plan { --c: var(--step-plan); } .step-spike { --c: var(--step-spike); } .step-build { --c: var(--step-build); }
-.step-review { --c: var(--step-review); } .step-pr { --c: var(--step-pr); } .step-finish { --c: var(--step-finish); }
-.step-done { --c: var(--step-done); } .step-legacy { --c: var(--step-legacy); } .step-error { --c: var(--step-error); }
+.step-review { --c: var(--step-review); } .step-pr { --c: var(--step-pr); } .step-merge { --c: var(--step-merge); } .step-finish { --c: var(--step-finish); }
+.step-close { --c: var(--step-close); } .step-legacy { --c: var(--step-legacy); } .step-error { --c: var(--step-error); }
 .fail { color: var(--bad); } .warn { color: var(--warn); }
 
 /* Step filter: a chain of chips in state-machine order; spike rides a detour above plan → build */
@@ -169,7 +175,6 @@ h2 .count { text-transform: none; letter-spacing: 0; font-weight: normal; }
 .sum-grid .next .why { color: var(--muted); font-size: 13px; margin: 2px 0 10px 26px; }
 .sum-grid .turn { width: 18px; height: 18px; }
 .sum-grid .turn.off { background: var(--off-bg); color: var(--muted); }
-.sum-grid .turn.ok { background: color-mix(in srgb, var(--ok) 18%, var(--surface)); color: var(--ok); }
 .sum-grid .acts { list-style: none; margin: 0; padding: 0; }
 .sum-grid .acts li { display: grid; grid-template-columns: 22px auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 5px 0;
            border-top: 1px dashed var(--line); }

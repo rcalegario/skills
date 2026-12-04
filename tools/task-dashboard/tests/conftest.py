@@ -7,6 +7,8 @@ import pytest
 TOOL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, TOOL)
 
+import cache  # noqa: E402  (found through the path just set)
+
 ACS = """\
 - id: AC-1
   text: "The thing works."
@@ -60,6 +62,14 @@ def write(root, rel, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)
+
+
+@pytest.fixture(autouse=True)
+def empty_cache():
+    """Each test starts with no task kept, as a freshly started server."""
+    cache.reset()
+    yield
+    cache.reset()
 
 
 @pytest.fixture

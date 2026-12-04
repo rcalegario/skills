@@ -1,8 +1,66 @@
 import datetime
+import importlib
 
 import pytest
+import yaml
 
 from lib import yamlio
+
+
+@pytest.fixture
+def without_libyaml(monkeypatch):
+    """yamlio as imported where PyYAML has no CSafeLoader; the real module comes back afterwards."""
+    monkeypatch.delattr(yaml, "CSafeLoader", raising=False)
+    yield importlib.reload(yamlio)
+    monkeypatch.undo()
+    importlib.reload(yamlio)
+
+
+def spy_loader(monkeypatch, base):
+    """Make yamlio read with a subclass of `base` that counts its documents."""
+    used = []
+
+    class Spy(base):
+        def __init__(self, stream):
+            used.append(stream)
+            super().__init__(stream)
+
+    monkeypatch.setattr(yamlio, "Loader", Spy)
+    return used
+
+
+def test_reads_with_the_c_loader_when_present(monkeypatch):
+    if not hasattr(yaml, "CSafeLoader"):
+        pytest.skip("this PyYAML has no libyaml")
+    assert yamlio.Loader is yaml.CSafeLoader
+    used = spy_loader(monkeypatch, yaml.CSafeLoader)
+    assert yamlio.load_text("a: 1\n") == {"a": 1}
+    assert yamlio.parse("- 1\n", "x.yaml") == [1]
+    assert yamlio.frontmatter("---\ncode: NOW\n---\nbody\n") == {"code": "NOW"}
+    assert len(used) == 3
+
+
+def test_falls_back_to_safeloader_without_libyaml(without_libyaml, tmp_path):
+    assert without_libyaml.Loader is yaml.SafeLoader
+    text = "a: 1\nb: [x, {c: 2026-11-28}]\nd: null\n"
+    path = tmp_path / "a.yaml"
+    path.write_text(text, encoding="utf-8")
+    assert without_libyaml.load(str(path)) == yaml.safe_load(text)
+    assert without_libyaml.load_text(text) == yaml.safe_load(text)
+    assert without_libyaml.frontmatter(f"---\n{text}---\n") == yaml.safe_load(text)
+
+
+@pytest.mark.parametrize("fallback", [False, True], ids=["c-loader", "safeloader"])
+def test_invalid_yaml_error_is_the_same_with_either_loader(request, tmp_path, fallback):
+    module = request.getfixturevalue("without_libyaml") if fallback else yamlio
+    path = tmp_path / "bad.yaml"
+    path.write_text("a: [\n", encoding="utf-8")
+    with pytest.raises(module.YamlError) as err:
+        module.load(str(path))
+    assert str(err.value).startswith(f"{path} is not valid YAML: ")
+    assert f'in "{path}", line' in str(err.value)
+    with pytest.raises(yaml.YAMLError):
+        module.load_text("a: [\n")
 
 
 def test_load_returns_the_document(tmp_path):

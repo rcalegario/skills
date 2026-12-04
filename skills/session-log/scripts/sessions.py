@@ -11,6 +11,14 @@
   sessions.py extract --hook --print-path
                                   the same, printing only the written file's path (nothing on failure), so the
                                   hook can pipe it into another script
+  sessions.py report <skill> [--since D] [--until D] [--opened] [--split D] [--json]
+                                  analyse every session in the window that is missing its analysis or older
+                                  than its logs, keeping the analysis in the session's file, and print the
+                                  tables of the sessions that use the skill (--opened: that open with it),
+                                  each measured from its first call of the skill; --split D compares the
+                                  sessions starting before D with those from D on; every run is saved as
+                                  <out>/reports/<skill>-<since>..<until>[-split-<D>].md and .json, and
+                                  --json prints the JSON instead of the Markdown
   sessions.py transcript <id>     print the session's conversation, compact: prompts and agent text whole,
                                   thinking and call results cut, calls numbered as the session file numbers
                                   them, skills, compactions, interruptions and subagents one line each
@@ -21,7 +29,8 @@
                                   result always keeps its first 20 lines
 
 Every file is read and written as UTF-8, whatever the locale.
-Reads config.yaml beside this skill's SKILL.md (see config.example.yaml), or --config.
+Reads config.yaml beside this skill's SKILL.md (see config.example.yaml), or --config; report also reads its
+optional skills_dir, steps, bookkeeping_repos and outbound_tools.
 """
 import argparse
 import glob
@@ -30,7 +39,7 @@ import os
 import re
 import sys
 from collections import Counter
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 try:
@@ -39,6 +48,14 @@ except ImportError:
     print("sessions.py needs PyYAML: pip install pyyaml", file=sys.stderr)
     # The SessionEnd hook must never fail the session's exit.
     sys.exit(0 if "--hook" in sys.argv else 1)
+
+# After the PyYAML check above, so a hook without PyYAML still exits 0 instead of lib's exit 1.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", ".."))
+from lib import yamlio  # noqa: E402
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import analysis  # noqa: E402
+from records import INTERRUPTED, NOT_TYPED, SKILL_BODY, prompt_text, typed_commands, user_text  # noqa: E402
 
 # Error classes read off a result's text, after tokeneconomizer's observe.py; first match wins.
 ERROR_PATTERNS = [
@@ -78,14 +95,7 @@ EDIT_TOOLS = {"Edit", "Write", "NotebookEdit"}
 TOKEN_FIELDS = {"input": "input_tokens", "output": "output_tokens",
                 "cache_read": "cache_read_input_tokens", "cache_write": "cache_creation_input_tokens"}
 
-# User text that the harness wrote, not the human: command output and interruption notes.
-INTERRUPTED = "[Request interrupted"
-NOT_TYPED = ("<local-command-stdout>", "<local-command-stderr>", "<bash-stdout>", "<bash-stderr>", INTERRUPTED)
-
-COMMAND_NAME = re.compile(r"<command-name>/?([^<]+)</command-name>")
-COMMAND_ARGS = re.compile(r"<command-args>(.*?)</command-args>", re.S)
 TASK_ID = re.compile(r"<task-id>([^<]+)</task-id>")
-SKILL_BODY = "Base directory for this skill"
 
 
 class NotASessionLog(Exception):
@@ -134,47 +144,8 @@ def calls(records):
     return out
 
 
-def user_text(rec):
-    """The text of a user record; None when it holds a tool result."""
-    content = (rec.get("message") or {}).get("content")
-    if isinstance(content, list):
-        if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
-            return None
-        content = "\n".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
-    return content if isinstance(content, str) else None
-
-
-def prompt_text(rec):
-    """The text of a user record a human typed or pasted, else None: harness notes, compact summaries,
-    tool results and subagent hand-backs are not. The harness output in NOT_TYPED passes, for callers
-    to count apart."""
-    if rec.get("type") != "user" or rec.get("isMeta") or rec.get("isCompactSummary"):
-        return None
-    if (rec.get("origin") or {}).get("kind", "human") != "human":
-        return None
-    text = user_text(rec)
-    return text if text and text.strip() else None
-
-
 def prompt_texts(records):
     return [t for t in map(prompt_text, records) if t]
-
-
-def typed_commands(records):
-    """Each typed /command: {name, args, skill, text}. A skill command is the one whose next user record is
-    the skill's body, which the harness adds as a meta record; built-ins have none."""
-    users = [r for r in records if r.get("type") == "user"]
-    out = []
-    for i, rec in enumerate(users):
-        text = prompt_text(rec)
-        name = command_name(text or "")
-        if not name:
-            continue
-        nxt = users[i + 1] if i + 1 < len(users) else {}
-        args = COMMAND_ARGS.search(text)
-        out.append({"name": name, "args": args.group(1) if args else "", "text": text,
-                    "skill": bool(nxt.get("isMeta")) and (user_text(nxt) or "").startswith(SKILL_BODY)})
-    return out
 
 
 def skill_counts(commands, call_list):
@@ -192,11 +163,6 @@ def start_skill(first, commands):
     c = next((c for c in commands if c["text"] == first), None)
     return {"name": c["name"], "args": c["args"]} if c and c["skill"] else None
 
-
-def command_name(text):
-    """The name of a typed /command, or None when the text is not one."""
-    m = COMMAND_NAME.search(text)
-    return m.group(1).strip() if m else None
 
 
 def initial_prompt(prompts, commands):
@@ -383,6 +349,12 @@ def cost_usd(states):
     return sum(totals) if totals else None
 
 
+def subagent_records(logs):
+    """The records of each subagent log beside the session's logs, by agent id."""
+    return {path.stem.removeprefix("agent-"): read_records(path) for log in logs
+            for path in sorted((log.parent / log.stem / "subagents").glob("agent-*.jsonl"))}
+
+
 def subagents(path):
     """Each subagent log beside the session (<session>/subagents/agent-<id>.jsonl), digested apart: its
     counts are its own and never added to the session's."""
@@ -435,9 +407,9 @@ def session_records(paths):
     return [r for _, recs in sorted(parts, key=lambda part: part[0]) for r in recs]
 
 
-def digest(paths):
+def digest(paths, records=None):
     """One session from its logs, joined by session_records."""
-    records = session_records(paths)
+    records = records or session_records(paths)
     session = next((r["sessionId"] for r in records if r.get("sessionId")), Path(paths[0]).stem)
     project = next((r["cwd"] for r in records if r.get("cwd")), None)
     stamps = _stamps(records)
@@ -642,7 +614,7 @@ def load_config(path):
         problem = "missing"
     else:
         try:
-            cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
+            cfg = yamlio.load_text(path.read_text(encoding="utf-8"))
         except yaml.YAMLError as e:
             cfg, problem = None, f"not valid YAML: {str(e).splitlines()[0]}"
         if problem is None and not (isinstance(cfg, dict) and isinstance(cfg.get("out"), str) and cfg["out"].strip()):
@@ -657,15 +629,18 @@ def session_files(out, session):
     return list(out.glob(f"*/{session}.yaml"))
 
 
-def write_session(out, session, logs):
+def write_session(out, session, logs, rules=None, analyse_day=None):
     """Digest one session's logs into <out>/<local start date>/<session>.yaml, dropping copies in other date folders,
-    with the mtime of its newest log, so a log that grows later is newer than the file. False when none is a
-    session log."""
+    with the mtime of its newest log, so a log that grows later is newer than the file. With rules, the analysis
+    too, when analyse_day is missing or accepts the start date. None when no log is a session log."""
     mtimes = [log.stat().st_mtime for log in logs if log.is_file()]       # read before the logs, not after
     try:
-        d = digest(logs)
+        records = session_records(logs)
+        d = digest(logs, records)
     except NotASessionLog:
-        return False
+        return None
+    if rules and (analyse_day is None or analyse_day(local_date(d["start"]))):
+        d["analysis"] = analysis.analyse(records, subagent_records(logs), d["cost_usd"], rules)
     newest = max(mtimes)
     path = out / _time(d["start"]).astimezone().strftime("%Y-%m-%d") / f"{session}.yaml"
     for old in session_files(out, session):
@@ -674,7 +649,7 @@ def write_session(out, session, logs):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump(d, sort_keys=False, allow_unicode=True, width=200), encoding="utf-8")
     os.utime(path, (newest, newest))
-    return True
+    return d
 
 
 def long_path(path):
@@ -706,16 +681,25 @@ def extract(out, logs, projects, ids=()):
     """Write the file of each named log, and of each named session id whose file is missing or stale; with
     neither, of every session log under projects whose file is missing or stale. Returns (written, up to
     date, not session logs)."""
-    # A session id has a log in each project folder it ran in (a moved project): its file joins them all.
-    groups = {}
     logs, projects = [long_path(log) for log in logs], long_path(projects)
-    named = logs + [log for s in ids for log in sorted(projects.glob(f"*/{s}.jsonl"))]
-    for log in named or sorted(projects.glob("*/*.jsonl")):
-        groups.setdefault(log.stem, {log}).update(projects.glob(f"*/{log.stem}.jsonl"))
+    groups = log_groups(projects, logs + [log for s in ids for log in sorted(projects.glob(f"*/{s}.jsonl"))])
     always = {log.stem for log in logs}
     fresh = {s for s, group in groups.items() if s not in always and is_fresh(out, s, group)}
-    count = Counter(write_session(out, s, sorted(group)) for s, group in groups.items() if s not in fresh)
+    count = Counter(write_session(out, s, group) is not None for s, group in groups.items() if s not in fresh)
     return count[True], len(fresh), count[False]
+
+
+def log_groups(projects, named=()):
+    """The logs of each session id, sorted: a session has a log in each project folder it ran in (a moved
+    project), and its file joins them all. With no named logs, every session under projects."""
+    groups = {}
+    for log in named or sorted(projects.glob("*/*.jsonl")):
+        groups.setdefault(log.stem, {log}).update(projects.glob(f"*/{log.stem}.jsonl"))
+    return {s: sorted(group) for s, group in groups.items()}
+
+
+def local_date(stamp):
+    return _time(stamp).astimezone().date()
 
 
 def hook(config, projects, print_path=False):
@@ -801,6 +785,16 @@ def main(argv=None):
                    help="print only the path of each named session's file (with --hook: nothing on failure)")
     e.add_argument("--projects", type=Path, default=PROJECTS,
                    help="folder of the project log folders (default: ~/.claude/projects)")
+    r = sub.add_parser("report", help="analyse the sessions of a skill in a date window")
+    r.add_argument("skill", help="the skill whose sessions to measure, as typed after /")
+    r.add_argument("--since", type=date.fromisoformat, metavar="YYYY-MM-DD", help="first local start date")
+    r.add_argument("--until", type=date.fromisoformat, metavar="YYYY-MM-DD", help="last local start date")
+    r.add_argument("--opened", action="store_true", help="only the sessions opened with the skill")
+    r.add_argument("--split", type=date.fromisoformat, metavar="YYYY-MM-DD",
+                   help="compare the sessions starting before this date with those from it on")
+    r.add_argument("--json", action="store_true", help="print the JSON instead of the Markdown")
+    r.add_argument("--projects", type=Path, default=PROJECTS,
+                   help="folder of the project log folders (default: ~/.claude/projects)")
     t = sub.add_parser("transcript", help="print a session's conversation, compact, with its call numbers")
     t.add_argument("session", metavar="id", help="session id or unique prefix")
     t.add_argument("--projects", type=Path, default=PROJECTS,
@@ -816,6 +810,15 @@ def main(argv=None):
         if args.lines < 1:
             parser.error("--lines must be 1 or more")
         return print_transcript(args)
+    if args.cmd == "report":
+        out, problem = load_config(args.config)
+        if problem:
+            print(problem, file=sys.stderr)
+            return 1
+        import report  # here, not at the top: report imports this module
+        query = report.Query(args.skill, report.Window(args.since, args.until), args.opened, args.split,
+                             args.json)
+        return report.run(out, args.projects, query, report.load_rules(args.config))
     if args.hook and args.logs:
         parser.error("--hook reads its log from stdin: name no logs")
 

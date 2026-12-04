@@ -2,14 +2,17 @@
 """status.py - status and consistency checks for a /task folder.
 
 Usage:
-    python status.py [task-dir]                 print status, agenda, open pending items and problems
-    python status.py [task-dir] --gate plan     also fail when a decision in an active tree is still open
-    python status.py [task-dir] --gate spec --feature F   fail when feature F links a decision still open or awaiting a spike
-    python status.py [task-dir] --gate pr       also fail when an item is neither concluded nor carries a pr_note
-    python status.py [task-dir] --pr-notes      print the pr_note of every item and active decision, then exit
-    python status.py [task-dir] --find ID       print <file>:<line> of each place ID is defined, without the checks
-    python status.py [task-dir] --json          print the same state as one JSON object (see collect())
+    python status.py [target]                   print status, agenda, open pending items and problems
+    python status.py [target]   --gate plan     also fail when a decision in an active tree is still open
+    python status.py [target]   --gate spec --feature F   fail when feature F links a decision still open or awaiting a spike
+    python status.py [target]   --gate pr       also fail when an item is neither concluded nor carries a pr_note
+    python status.py [target]   --pr-notes      print the pr_note of every item and active decision, then exit
+    python status.py [target]   --find ID       print <file>:<line> of each place ID is defined, without the checks
+    python status.py [target]   --json          print the same state as one JSON object (see collect())
+    python status.py [target]   --text TEXT     also print the Route the words after the target take
 
+The target is a slug, the task folder, a path inside it, an @tasks/... mention or an Aha URL (default: the
+current folder), resolved as ../docs/target.md says; one that names no single task exits 2.
 Exits 1 when it finds a failure. The folder layout is in ../reference/format.md.
 """
 import argparse
@@ -40,6 +43,8 @@ task_brief = modules.load(os.path.join(HERE, "brief.py"), "task_brief")  # the b
 task_checks = modules.load(os.path.join(HERE, "checks.py"), "task_checks")  # the folder's consistency checks
 task_step = modules.load(os.path.join(HERE, "step.py"), "task_step")  # the next step and who it waits on
 task_gates = modules.load(os.path.join(HERE, "gates.py"), "task_gates")  # the gates, PR notes and feature links
+task_target = modules.load(os.path.join(HERE, "target.py"), "task_target")  # the task and focus a target names
+task_route = modules.load(os.path.join(HERE, "route.py"), "task_route")  # where the text after the target goes
 
 INACTIVE = task_derive.INACTIVE
 SPIKE_BLOCKING = task_derive.SPIKE_BLOCKING
@@ -264,13 +269,13 @@ class Task:
         """The /task step to take next (step.py)."""
         return task_step.step(self)
 
-    def report(self):
-        """The text report, rendered from collect() and what it does not carry: each decision's and
-        validation's status, and every root each requirement names, in collect()'s order."""
+    def report(self, full=False):
+        """The text report, every row with full; full also gets what collect() does not carry: each
+        decision's and validation's status, and every root each requirement names, in collect()'s order."""
         statuses = {d: dec.get("status") for d, dec in self.decisions.items()}
         statuses.update({v: val.get("status", "?") for v, val in self.validations.items()})
         roots = [root_ids(req) for item in self.active_items() for req in as_list(item.get("requirements"))]
-        return task_report.render(self.collect(), statuses, roots)
+        return task_report.render(self.collect(), statuses, roots, full)
 
     # ------------------------------------------------------------ gates
 
@@ -297,6 +302,13 @@ class Task:
         return hits
 
 
+def commands():
+    """Each /task command a text may start with, and the files its step reads (SKILL.md's Steps table)."""
+    named = {s: {"read": f, "flow": task_step.FLOW_FILES.get(s)} for s, f in task_step.STEP_FILES.items()}
+    return dict(named, abandon={"read": "steps/finish.md", "flow": None},
+                feedback={"read": task_route.FEEDBACK_FILE, "flow": None}, status={"read": None, "flow": None})
+
+
 def main(argv=None):
     try:
         return run(argv)
@@ -306,19 +318,23 @@ def main(argv=None):
 
 def run(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("task", nargs="?", default=".")
+    ap.add_argument("task", nargs="?", help="the task's slug, folder, a path inside it, an @tasks/... mention or an Aha URL (default: the current folder)")
     ap.add_argument("--gate", choices=("plan", "spec", "pr"))
     ap.add_argument("--feature", help="with --gate spec: the feature id (e.g. F1.1)")
     ap.add_argument("--pr-notes", action="store_true")
     ap.add_argument("--find", metavar="ID", help="print <file>:<line> where ID is defined, and skip the checks")
     ap.add_argument("--json", action="store_true", help="print the state as one JSON object")
+    ap.add_argument("--all", action="store_true", help="print every item, requirement and feature, not only the open ones")
+    ap.add_argument("--text", help="the words after the target: print the Route they take (../docs/route.md)")
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    if not os.path.isfile(os.path.join(args.task, "acs.yaml")):
-        print("ERROR: %s has no acs.yaml; not a task folder" % os.path.abspath(args.task))
+    try:
+        target = task_target.resolve(args.task)
+    except task_target.Unresolved as exc:
+        print("\n".join(exc.args[0]))
         return 2
-    task = Task(args.task)
+    task = Task(target.folder)
     if args.find:
         hits = task.find(args.find)
         print("\n".join(hits) if hits else "%s is not defined" % args.find)
@@ -331,13 +347,26 @@ def run(argv):
         ap.error("--gate spec needs --feature")
     if args.gate:
         task.gate(args.gate, args.feature)
+    route = focus = None
+    if args.text is not None:
+        route, focus = task_route.routed(args.text, task.step(), commands(), task.find)
+    if focus:
+        target = task_target.with_focus(target, *focus)
     if args.json:
-        print(json.dumps(task.collect(), ensure_ascii=False, indent=1, default=str))
+        state = dict(task.collect(), target={"folder": target.folder, "focus": target.focus and target.focus._asdict()})
+        if route:
+            state["route"] = {"route": route.route, "why": route.why, "read": route.read}
+        print(json.dumps(state, ensure_ascii=False, indent=1, default=str))
         return 1 if task.failures else 0
-    print(task.report())
-    if task.warnings:
+    step, _, rest = task.report(args.all).partition("\n")
+    routed = [task_route.line(route)] if route else []
+    print("\n".join([step] + task_target.lines(target) + routed + [rest]))
+    if task.warnings and args.all:
         print("\n# Warnings\n")
         print("\n".join("- %s" % w for w in task.warnings))
+    elif task.warnings:
+        print("# Warnings")
+        print("\n".join(task_report.warning_lines(task.warnings)))
     if task.failures:
         print("\n# Failures\n")
         print("\n".join("- %s" % f for f in task.failures))

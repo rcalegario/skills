@@ -7,6 +7,7 @@ import {startRefresh} from "./refresh.js";
 import {esc, clock} from "./format.js";
 import * as tasksView from "./views/tasks.js";
 import * as taskView from "./views/task.js";
+import {forget as forgetDoc} from "./views/task/docs.js";
 
 // The data on screen and which page it belongs to ("" for all tasks, else "<repo>/<id>").
 const state = {page: null, data: null, error: null, at: null};
@@ -39,12 +40,14 @@ function draw({focus = false} = {}) {
 
 // Fetches the page the hash names and redraws it in place; on a failure the last good data stays on screen.
 // When the hash moved to another page during the fetch, that page is fetched next.
-async function load() {
+// full: a full refresh, past the server's cache and the Docs tab's.
+async function load({full = false} = {}) {
+  if (full) forgetDoc();
   for (;;) {
     const page = route().task;
     let data = null, error = null;
     try {
-      data = await (page ? fetchTask(page) : fetchTasks());
+      data = await (page ? fetchTask(page, {full}) : fetchTasks({full}));
     } catch (exc) {
       error = exc.message || String(exc);
     }

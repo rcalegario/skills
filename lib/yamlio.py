@@ -10,6 +10,18 @@ except ImportError:  # pragma: no cover - the scripts that import this say how t
     raise SystemExit("PyYAML is required: pip install pyyaml")
 
 
+# libyaml's C parser when PyYAML was built with it: the same documents as SafeLoader, many times faster.
+Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def load_text(source):
+    """The parsed document of `source` (text, or an open file), as yaml.safe_load gives it but read
+    with `Loader`; raises PyYAML's own yaml.YAMLError on invalid YAML."""
+    # Loader is always a safe loader (CSafeLoader or SafeLoader), so this is safe_load; it is the
+    # repo's one yaml.load call, and ruff's TID251 refuses any other.
+    return yaml.load(source, Loader=Loader)
+
+
 class YamlError(Exception):
     """A file that is not valid YAML; the message is `<path> is not valid YAML: <parser error>`."""
 
@@ -23,7 +35,7 @@ def parse(source, path):
     """The parsed document of `source` (text, or an open file) read from `path`; YamlError when it
     is not valid YAML. An open file makes the parser's error name the file; text names a string."""
     try:
-        return yaml.safe_load(source)
+        return load_text(source)
     except yaml.YAMLError as exc:
         raise YamlError("%s is not valid YAML: %s" % (path, exc))
 
@@ -75,7 +87,7 @@ FRONTMATTER_RE = re.compile(r"^---\r?\n(.*?)\r?\n---\r?\n", re.S)
 def frontmatter(text):
     """The mapping in the `---` header at the top of a text, or {} when it has none."""
     m = FRONTMATTER_RE.match(text)
-    return (yaml.safe_load(m.group(1)) or {}) if m else {}
+    return (load_text(m.group(1)) or {}) if m else {}
 
 
 def today():

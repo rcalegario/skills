@@ -1,14 +1,21 @@
 ---
 name: code-review
-description: "Review the changes since a fixed point (commit, branch, tag or merge-base) along two axes, Standards (does the code follow this repo's documented standards?) and Spec (does it do what the spec asked?), each run by its own sub-agent in parallel and reported side by side. Use when the user wants to review a branch, a PR or work in progress, or asks to \"review since X\"."
+description: "Review the changes since a fixed point (commit, branch, tag or merge-base) with one or more reviews, each a question run by its own sub-agent in parallel and reported side by side; by default Spec (does it do what the spec asked?) and Standards (does the code follow this repo's documented standards?), and --reviews picks others. Use when the user wants to review a branch, a PR or work in progress, or asks to \"review since X\"."
 ---
 
-Two-axis review of the diff between `HEAD` and a fixed point the user supplies:
+Review of the diff between `HEAD` and a fixed point the user supplies. Each **review** is one file in `reviews/` (`reviews/<name>.md`) holding the question it answers and everything this router needs to run it: its model, what it needs looked up first, what its sub-agent gets, when it is skipped, its heading and its place in the report. The reviews run as **parallel sub-agents** so they don't pollute each other's context; this skill then aggregates their findings. It edits no file; given a feature folder, it records the findings in that feature's `review.yaml` through `flow.py` (step 6).
 
-- **Standards**: does the code conform to this repo's documented coding standards?
-- **Spec**: does the code faithfully implement the originating spec or issue?
+## Call
 
-Both axes run as **parallel sub-agents** so they don't pollute each other's context; this skill then aggregates their findings. It edits no file; given a feature folder, it records the findings in that feature's `review.yaml` through `flow.py` (step 6).
+```
+/code-review [--reviews <list>] [--goal "<sentence>"] <fixed-point> [--feature <folder> --root <root> --specs <specs>]
+```
+
+`--goal` is one sentence of what the change delivers and for whom. It is an input like the spec: only a review whose **Needs** asks for it uses it, and the others never see it.
+
+`--reviews` takes a comma-separated list of review names (`--reviews standards`, `--reviews spec,standards`); without it the list is `spec,standards`. The known reviews are the files in `reviews/` (`reviews/<name>.md`). When the list names a review with no file there, stop before any other step with one line: "Review stopped: unknown review `<name>` (known: <files in reviews/, without `.md`, comma-separated>)." No sub-agent starts.
+
+The list is a flag, not a positional argument, so a fixed point is never mistaken for a review name.
 
 ## Process
 
@@ -18,45 +25,39 @@ Whatever the user said is the fixed point (a commit SHA, branch, tag, `main`, `H
 
 Run `git rev-parse <fixed-point>` first. When it fails, stop with one line: "Review stopped: `<ref>` is not a valid ref." Then capture the diff command once, `git diff <fixed-point>...HEAD` (three-dot, so the comparison is against the merge-base), and the commits with `git log <fixed-point>..HEAD --oneline`. When the diff is empty, stop with one line: "Review stopped: no changes between `<ref>` and `HEAD`." No sub-agent starts for nothing.
 
-### 2. Find the spec
+### 2. Read the listed reviews
 
-Look for the originating spec, in this order, and stop at the first hit:
+Read `reviews/<name>.md` for each review in the list, and no other file of `reviews/`. Each file opens with these lines:
 
-1. A path the caller passed (`/flow` passes the feature's `spec.md` and `feature.yaml`).
-2. The current feature's `spec.md` and `feature.yaml` when the repo works with `/flow` (a `.specs/` folder).
-3. Issue references in the commit messages (`#123`, `Closes #45`), read with `gh issue view` when the CLI is available.
-4. A file under `docs/` or `specs/` whose name matches the branch name or the feature.
+| Line | Holds |
+|---|---|
+| **Heading** | the section heading of its report |
+| **Order** | its place in the report, lowest first |
+| **Model** | the `model` option of its sub-agent call |
+| **Needs** | what to look up before it runs (step 3), or `nothing` |
+| **Gets** | what its sub-agent receives besides the diff, the commits and its brief |
+| **Skipped** | when it does not run, and the line its section shows then (absent: never skipped) |
 
-When nothing is found, ask the user where the spec is. If they say there is none, the Spec sub-agent is skipped and the report says "no spec available".
+### 3. Look up what the reviews need
 
-### 3. Find the standards
+Run each listed review's **Needs** lookup, as its file describes it. When two reviews need the same lookup (the same section or reference file), run it once and give both the result. Then drop each review whose **Skipped** condition holds.
 
-Search the repo for every file that documents how code is written: `CLAUDE.md` and `AGENTS.md` (root and the folders the diff touches), `CONTRIBUTING.md`, `CODING_STANDARDS.md`, style docs under `docs/`. When `CODING_STANDARDS.md` or `CONTRIBUTING.md` exists, it must be on the list.
+### 4. Spawn the reviews in parallel
 
-On top of what the repo documents, the Standards axis always carries the **smell baseline** in `reference/smells.md`: a fixed set of Fowler code smells that applies even when a repo documents nothing. A documented repo standard overrides it, and every smell is a labelled judgement call, never a hard violation.
-
-### 4. Spawn both sub-agents in parallel
-
-Issue both sub-agent calls together, each with the `model` option set to `sonnet`, and wait for both. Each gets the diff command and the commit list, and answers one line per finding in the format of `reference/findings.md` (pasted into its prompt), with the line number of the file as it stands at `HEAD`.
-
-**Standards sub-agent**: the standards files from step 3 (as paths) and `reference/smells.md` pasted in full (the sub-agent has no other access to it). Brief: "Report, per file and hunk, (a) every place the diff violates a documented standard, citing the file and the rule, and (b) any baseline smell you spot, naming it and quoting the hunk. Documented-standard breaches can be hard; baseline smells are always judgement calls, at most `should-fix`, and a documented repo standard overrides the baseline. Skip anything tooling enforces. Source `standards-review`. Under 400 words."
-
-**Spec sub-agent**: the path or fetched contents of the spec. Brief: "Report (a) requirements the spec asked for that are missing or partial, (b) behaviour in the diff that was not asked for, (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding. Source `spec-review`. Under 400 words."
-
-If the spec is missing, skip the Spec sub-agent.
+Issue the remaining sub-agent calls together, each with the `model` its file names, and wait for all. Each gets the diff command, the commit list, what its file's **Gets** line names and its file's **Brief**, and answers one line per finding in the format of `reference/findings.md` (pasted into its prompt), with the line number of the file as it stands at `HEAD`. It gets nothing else: a spec, a goal or an earlier finding reaches only a review whose **Gets** names it.
 
 ### 5. Aggregate
 
-Present the two reports under `## Standards` and `## Spec` headings, verbatim or lightly cleaned. Do **not** merge or rerank findings: the two axes are deliberately separate (see _Why two axes_). A skipped Spec axis keeps its heading with "Spec skipped: no spec available".
+Present each listed review's report under its **Heading**, in **Order**, verbatim or lightly cleaned; a review not in the list has no section. Do **not** merge or rerank findings across reviews: each answers its own question (see _Why separate reviews_). A skipped review keeps its heading with the line its **Skipped** gives.
 
-End with one summary line per axis: how many findings, and the worst one within that axis. Never pick a single winner across axes.
+End with one summary line per review: how many findings, and the worst one within that review. Never pick a single winner across reviews.
 
 ### 6. Record the findings (only with `--feature`)
 
 When the caller passed `--feature <folder>` (with the `--root` and `--specs` of its `flow.py` calls), the review is kept in that feature's `review.yaml`, which `flow.py` owns: it creates the file, numbers each finding `R-n` and checks it. Never write `review.yaml` by hand.
 
 - `flow.py` is the sibling skill's script, `<skill-dir>/../flow/scripts/flow.py`. When it is not there, record nothing and add one line to the report: "Not recorded: flow.py not found."
-- For each finding of both axes, in report order, run:
+- For each finding of every review that ran, in report order, run:
 
   ```bash
   python <flow.py> --root <root> --specs <specs> finding <feature> --text "<what is wrong>" --source <source> \
@@ -64,18 +65,13 @@ When the caller passed `--feature <folder>` (with the `--root` and `--specs` of 
   ```
 
   Each value comes from the finding's line as the sub-agent wrote it (`reference/findings.md`); `--line` is left out when the file is `-`. Give no `--action`: the outcome is the caller's to decide.
-- When both axes ran and neither has a finding, run `finding <feature> --none --axes spec,standards` once instead. When the Spec axis was skipped, record only the Standards findings (no `--none`), and say in the report that the spec part was not reviewed.
+- When every listed review ran and none has a finding, run `finding <feature> --none --axes <list>` once instead, naming exactly the reviews that ran, comma-separated as in the call. When a listed review was skipped, record only the findings of the others (no `--none`), and say in the report that the skipped part was not reviewed.
 - When a call exits non-zero, stop recording, and report the command, its output and the findings left unrecorded under the summary: `review.yaml` then holds only the findings before it.
 
 End the report with the ids `flow.py` printed (`R-1`..`R-n`, or "clean review recorded").
 
 Without `--feature`, nothing is recorded and no file is edited.
 
-## Why two axes
+## Why separate reviews
 
-A change can pass one axis and fail the other:
-
-- Code that follows every standard but implements the wrong thing → **Standards pass, Spec fail.**
-- Code that does exactly what the spec asked but breaks the project's conventions → **Spec pass, Standards fail.**
-
-Reporting them separately stops one axis from masking the other.
+A change can pass one question and fail another: code that follows every standard can implement the wrong thing, and code that does exactly what was asked can break the project's conventions. Each review runs in its own context and reports in its own section, so one review's verdict never masks another's.

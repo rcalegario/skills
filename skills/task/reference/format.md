@@ -6,7 +6,7 @@ A task folder records the facts, decisions, plan and proof behind one piece of w
 
 | Path | Format | Holds |
 |---|---|---|
-| `README.md` | md + YAML header | the base text verbatim (with its link), the problem, who it serves, what stays out. Header: `id` (the folder name), `title`, `link`, `repos:` (exactly one with `main: true`) |
+| `README.md` | md + YAML header | the base text verbatim (with its link), the problem, who it serves, what stays out. Header: `id` (the folder name), `title`, `link`, `repos:` (exactly one with `main: true`); `abandoned` and `abandoned_why` once `task.py abandon` stopped the task |
 | `acs.yaml` | YAML | outcomes (`AC-n`) and extras (`X-n`), each split into requirements, each with its derived `status` |
 | `context/*.md` | md + YAML header | facts only, each file with its `code` and the date it was read |
 | `context/archive/` | any | frozen old material, read only, never checked |
@@ -18,6 +18,18 @@ A task folder records the facts, decisions, plan and proof behind one piece of w
 | `brief.md` | md + YAML header | the consolidated view: today, target, path, open items. Header: `code`, `title`, `date`, and `sources` (one hash per group of files it summarises, see Brief blocks). BRIEF-2 holds the requirements block and BRIEF-4 the open-items block, both written by `task.py` and never by hand (see Brief blocks) |
 | `.specs/` | `/flow` | `roadmap.yaml` and `features/<id>/` with `spec.md` and `feature.yaml` |
 | `repos/<repo>/` | git worktree | the code, on the task's branch; ignored by the home repo and by `status.py` |
+
+## Closed folder
+
+A closed task leaves `<home>/tasks/<main-repo>/closed/<task>/` in place of its folder (see `../steps/close.md`):
+
+| Path | Written by | Holds |
+|---|---|---|
+| `files.zip` | `close.py archive` | one entry per content of the files git ignored in the task folder, named `<sha256><suffix>`; ignored by the home repo |
+| `manifest.yaml` | `close.py archive` | `task` and `files`: each ignored path with its `entry`, `sha256` and `size`, or `size` and `dropped: true` |
+| `closed.md` | `close.py write`, then the agent | header (id, title, link, repos, PRs, start, end, duration, `sessions:` the session ids of the journal, `restore:` the commit that holds the whole folder), Summary and Lessons (the agent's prose), Timeline (from the journal), Restore (the command) |
+| `pending.yaml` | `close.py write` | the `P-n` still open at the close, unchanged |
+| `follow-ups.yaml` | `close.py write` | `FU-n` with `text`, `refs`, `status` (`open`) and `closed`: open items of the brief the task leaves to later work; `close.py --open-items` lists the open ones of every closed task |
 
 Where each thing goes: **fact** → context; **choice** → decision; **change to the code** → a `/flow` feature; **proof** → validation; **experiment that picks an option** → spike (a validation with `decides`); **action with someone else** → pending; **event** (something read, decided, changed) → journal. Cite a fact by its id; never copy it.
 
@@ -78,13 +90,14 @@ By hand stay the prose and structure the scripts cannot know: `README.md`, `acs.
 |---|---|---|---|
 | decision | `decisions/D-nn-*.yaml` | `open` (no option chosen) → `proposed` (option recommended, awaiting confirmation) → `decided`; `decided`, `proposed` → `superseded` (with `superseded_by`); `dropped` (the question no longer exists) | `task.py decide`, `supersede` (a decided decision is never decided again: supersede it), `drop` |
 | validation | `validations/V-nn-*.yaml` | `pending` → `passed` \| `failed` (rerun allowed) \| `dropped` (final) | `task.py validate` |
-| pending item | `pending.yaml` | `open` → `done` \| `dropped` (both final) | `task.py close` |
+| pending item | `pending.yaml` | `open` → `done` \| `dropped` (both final) | `task.py close`; in a closed folder, `close.py --close-item` |
+| follow-up | `closed/<task>/follow-ups.yaml` | `open` → `done` \| `dropped` (both final) | `close.py --close-item` |
 | requirement | `acs.yaml` | `discovery` → `deciding` → `decided` → `built` → `concluded` (it can move back) | `task.py sync` |
 | item | `acs.yaml` | the lowest status of its requirements, or `dropped` (an `X-n` the user dropped, written by hand) | `task.py sync` |
 
 Features, their tasks and checks, and the roadmap change status only through the `flow.py` commands in the `flow` skill's `SKILL.md`.
 
-A requirement's status and what it still misses are printed by `status.py` (the **Missing** column); the rules are in `../docs/status.md`.
+A requirement's status and what it still misses are printed by `status.py` (its **Open** lines, or the **Missing** column with `--all`); the rules are in `../docs/status.md`.
 
 ## Brief blocks
 
@@ -120,7 +133,14 @@ One entry per action with someone else. `with` names who; `refs` the ids behind 
 
 ## Journal
 
-Every relevant change adds a note at the end (`task.py journal` picks the next `J-nnn` and the date): code read, decision created or changed, validation run, pending posted, reorganization. Old notes stay as written; a fix is a new note with `type: correction`.
+Every relevant change adds a note at the end (`task.py journal` picks the next `J-nnn` and the date): code read, decision created or changed, validation run, pending posted, reorganization. Old notes stay as written; a fix is a new note with `type: correction`. A note written inside Claude Code ends with `session`, the id of the session that wrote it (from `CLAUDE_CODE_SESSION_ID`), so a task's sessions can be listed without matching prompts; outside Claude Code the field is left out.
+
+`--type` takes one of a closed set, and `task.py` refuses any other:
+
+| Type | For |
+|---|---|
+| `start`, `decision`, `consolidate`, `plan`, `spike`, `spec`, `build`, `validation`, `review`, `outbound`, `pr`, `merge`, `finish`, `abandon`, `correction` | the step or event of that name; these make the timeline of `closed.md` |
+| `note` | any other event: code read, progress, a finding, a reorganization; left out of the timeline |
 
 ## Repos
 
@@ -132,6 +152,10 @@ repos:
     origin: ~/projects/ponto-api           # the main checkout
     worktree: repos/ponto-api              # relative to the task folder; null when none
     branch: feat/ponto-export-csv
+    target: main                           # the branch it merges into; main when left out
+    merged: 2026-11-20                     # written by task.py merged, never typed
 ```
+
+`merged` is written by `task.py <task> merged` once every PR of the repo's features is merged, or, for a repo whose features have no PR, once its branch (or each task commit, when the branch is gone, except a task with its own `repo`) is in `target`. `finish` waits for it on every repo.
 
 A `/flow` feature names its repo in `repo:`, and its `flow.py --root` is that repo's worktree (or `origin` when `worktree` is null).

@@ -15,7 +15,7 @@ ACTIONS = ("fix", "wontfix")
 SEVERITIES = ("blocker", "should-fix", "nit")
 CONFIDENCES = ("high", "medium", "low")
 SOURCES = ("spec-review", "standards-review", "correctness-review", "tests-review", "security-review",
-           "pr-comment", "user")
+           "hygiene-review", "independent-review", "pr-comment", "ci", "user")
 LEGACY_SOURCE = "legacy"               # findings migrated from a feature.yaml review block, source unknown
 AXES = tuple(s[:-len("-review")] for s in SOURCES if s.endswith("-review"))   # what a clean review ran
 REQUIRED_AXES = ("spec", "standards")  # the two axes of the CLOSE review, for size M and L
@@ -179,15 +179,26 @@ def unknown_axes(axes):
     return [a for a in axes if a not in AXES]
 
 
-def axes_error(axes, size):
-    """Why the axes of a clean review are not enough, else None."""
+def merge_axes(recorded, axes):
+    """The recorded axes followed by the new ones, each once, in the order first named."""
+    merged = []
+    for axis in list(recorded) + list(axes):
+        if axis not in merged:
+            merged.append(axis)
+    return merged
+
+
+def axes_error(axes, size, recorded=(), has_findings=False):
+    """Why the axes of a clean call are not enough, else None. The size rule reads the merged axes, and only
+    for a review with no findings."""
     if not axes:
         return ("a clean review names the axes that ran: --axes %s (one or more of %s)"
                 % (",".join(REQUIRED_AXES), ", ".join(AXES)))
     unknown = unknown_axes(axes)
     if unknown:
         return "unknown axis %s (%s)" % (", ".join(unknown), ", ".join(AXES))
-    missing = [a for a in REQUIRED_AXES if a not in axes] if size in ("M", "L") else []
+    merged = merge_axes(recorded, axes)
+    missing = [a for a in REQUIRED_AXES if a not in merged] if size in ("M", "L") and not has_findings else []
     if missing:
         return ("size %s needs a review on both %s: %s did not run; run it, or record its findings"
                 % (size, " and ".join(REQUIRED_AXES), ", ".join(missing)))
@@ -218,14 +229,21 @@ def cmd_finding(path, args, root):
     tasks = task_ids(data)
 
     axes = [a.strip() for a in (args.axes or "").split(",") if a.strip()]
+    recorded = doc.get("axes") if doc.get("axes") is not None else []
+    if not isinstance(recorded, list):
+        print("ERROR: review.yaml: axes must be a list; fix the file first")
+        return 1
+    if unknown_axes(recorded):
+        print("ERROR: review.yaml: unknown axis %s already recorded (%s); fix the file first"
+              % (", ".join(unknown_axes(recorded)), ", ".join(AXES)))
+        return 1
+    merged = recorded
     if args.none:
-        if existing:
-            print("ERROR: the review already has %d finding(s)" % len(existing))
-            return 1
-        problem = axes_error(axes, data.get("size"))
+        problem = axes_error(axes, data.get("size"), recorded, bool(existing))
         if problem:
             print("ERROR: " + problem)
             return 1
+        merged = merge_axes(recorded, axes)
         item = None
     elif args.axes:
         print("ERROR: --axes only goes with --none: each finding names its axis in --source")
@@ -267,19 +285,18 @@ def cmd_finding(path, args, root):
         if top is None:
             lines.append("findings: []\n")
             top = len(lines) - 1
-        # Axes belong to a clean review only: drop them, and write them again for --none.
-        for i in reversed([i for i, l in enumerate(lines) if re.match(r"^axes:(\s|$)", l)]):
-            del lines[i:block_end(lines, i, 0)]
-            top -= 1 if i < top else 0
         if item is None:
-            lines[top] = "findings: []\n"
-            lines.insert(top, "axes: [%s]\n" % ", ".join(axes))
+            # Each clean call adds its axes to the ones already recorded, beside any findings.
+            for i in reversed([i for i, l in enumerate(lines) if re.match(r"^axes:(\s|$)", l)]):
+                del lines[i:block_end(lines, i, 0)]
+                top -= 1 if i < top else 0
+            lines.insert(top, "axes: [%s]\n" % ", ".join(merged))
             return
         lines[top] = "findings:\n"
         at = block_end(lines, top, 0)
         lines[at:at] = item
 
     edit(rpath, text, change, lambda d: len(as_list(d.get("findings"))) == len(existing) + (0 if item is None else 1)
-         and (item is not None or (d.get("findings") == [] and d.get("axes") == axes)))
+         and (d.get("axes") or []) == merged)
     print("%s: %s" % (data.get("id"), "clean review recorded" if item is None else "%s recorded" % fid))
     return 0

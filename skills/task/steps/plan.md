@@ -23,4 +23,4 @@ Build each feature with `/flow` BUILD (`steps/build.md`), with the same `--root`
 - **In the home**, naming the task (`/task <slug>`): for decide, consolidate, plan and review, or to see every task.
 - **In a worktree**, for the build when the repo's hooks and settings matter: `cd <task>/repos/<repo> && claude --add-dir ../..` (or `/add-dir ../..` mid-session). The home's `CLAUDE.md` loads on its own from the parent folders; `--add-dir` lets you edit the task folder.
 
-Either way `/task <slug>` resumes the same way, and task-folder commits go to the home with `git -C <home>`.
+Either way `/task <slug>` resumes the same way, and task-folder commits go to the home through `task.py --commit`.

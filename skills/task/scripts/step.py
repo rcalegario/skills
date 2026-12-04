@@ -19,7 +19,15 @@ task_brief = modules.load(os.path.join(HERE, "brief.py"), "task_brief")
 task_derive = modules.load(os.path.join(HERE, "derive.py"), "task_derive")
 
 # Steps whose next action is always the user's, whoever its blockers wait on (docs/step.md).
-ALWAYS_YOURS = ("consolidate", "plan", "build", "pr", "finish")
+ALWAYS_YOURS = ("consolidate", "plan", "build", "pr", "finish", "close")
+
+# The file each step reads, relative to this skill; FLOW_FILES relative to the flow skill.
+STEP_FILES = {
+    "decide": "steps/decide.md", "consolidate": "steps/consolidate.md", "plan": "steps/plan.md",
+    "spike": "steps/spike.md", "build": "steps/plan.md", "review": "steps/review.md", "pr": "steps/pr.md",
+    "merge": "steps/finish.md", "finish": "steps/finish.md", "close": "steps/close.md",
+}
+FLOW_FILES = {"build": "steps/build.md"}
 
 
 def pr_note(entry):
@@ -74,13 +82,19 @@ def step(task):
         return {"id": ident, "kind": kind, "state": state, "waiting": waiting}
 
     def at(name, blockers, reason):
-        turn = (bool(task.failures) or name in ALWAYS_YOURS
-                or (name != "done" and any(not b["waiting"] for b in blockers)))
-        return {"step": name, "reason": reason, "blockers": blockers, "your_turn": turn}
+        turn = bool(task.failures) or name in ALWAYS_YOURS or any(not b["waiting"] for b in blockers)
+        return {"step": name, "reason": reason, "read": STEP_FILES[name], "flow": FLOW_FILES.get(name),
+                "blockers": blockers, "your_turn": turn}
 
     def each(blockers, template):
         """One phrase per blocker, template filled with its id and state, joined by commas."""
         return ", ".join(template % (b["id"], b["state"]) for b in blockers)
+
+    if task.readme().get("abandoned"):
+        worktrees = [blocker(str(r.get("name")), "repo", "worktree") for r in task.repos() if r.get("worktree")]
+        if worktrees:
+            return at("finish", worktrees, "abandoned; worktrees remain: %s" % ", ".join(b["id"] for b in worktrees))
+        return at("close", [], "abandoned; no repo has a worktree")
 
     undecided = [blocker(d, "decision", dec.get("status")) for d, dec in task.decisions.items()
                  if dec.get("status") in ("open", "proposed") and not task.spikes_of(d) and d not in in_pending]
@@ -130,10 +144,24 @@ def step(task):
     repos = task.repos()
     worktrees = [blocker(str(r.get("name")), "repo", "worktree") for r in repos if r.get("worktree")]
     if repos and not worktrees:
-        return at("done", [], "no repo has a worktree")
+        return at("close", [], "no repo has a worktree")
+
+    if repos and all(r.get("merged") for r in repos):
+        return at("finish", worktrees, "every repo is merged; worktrees remain: %s"
+                  % ", ".join(b["id"] for b in worktrees))
 
     no_pr = [blocker(name, "feature", "no-pr") for name, f in task.features.items() if not f.get("pr")]
     if no_pr:
         return at("pr", no_pr, "%s has no PR" % ", ".join(b["id"] for b in no_pr))
+
+    with_pr = {str(f.get("repo")) for f in task.features.values() if f.get("pr")}
+    unmerged = []
+    for r in repos:
+        if not r.get("merged"):
+            b = blocker(str(r.get("name")), "repo", "unmerged")
+            b["waiting"] = b["waiting"] or b["id"] in with_pr  # an open PR waits on its reviewer
+            unmerged.append(b)
+    if unmerged:
+        return at("merge", unmerged, "every feature has a PR; not merged: %s" % ", ".join(b["id"] for b in unmerged))
     return at("finish", worktrees, "every feature has a PR; worktrees remain: %s"
               % (", ".join(b["id"] for b in worktrees) or "none listed"))
