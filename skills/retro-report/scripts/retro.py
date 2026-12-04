@@ -36,6 +36,10 @@ except ImportError:
     # The SessionEnd hook must never fail the session's exit.
     sys.exit(0 if "--hook" in sys.argv else 1)
 
+# After the PyYAML check above, so a hook without PyYAML still exits 0 instead of lib's exit 1.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", ".."))
+from lib import yamlio  # noqa: E402
+
 # The improvement categories of a retro finding, after the installed retro skill.
 CATEGORIES = {"navigation": "Navigation", "automated-checks": "Automated checks",
               "coding-standards": "Coding standards", "global-agents-md": "Global AGENTS.md",
@@ -206,7 +210,7 @@ def _load(path, errors, label=None):
         errors.append(f"{label}: missing")
         return None
     try:
-        return yaml.safe_load(path.read_text(encoding="utf-8"))
+        return yamlio.load_text(path.read_text(encoding="utf-8"))
     except yaml.YAMLError as e:
         errors.append(f"{label}: not valid YAML: {str(e).splitlines()[0]}")
         return None
@@ -556,7 +560,7 @@ def _entries(path):
     if not path.exists():
         return []
     try:
-        entries = yaml.safe_load(path.read_text(encoding="utf-8")) or []
+        entries = yamlio.load_text(path.read_text(encoding="utf-8")) or []
     except OSError as e:
         raise ValueError(f"{path}: cannot read: {e}") from None
     except yaml.YAMLError as e:
@@ -608,7 +612,7 @@ def record(path, entry):
 def triage_session(cfg, path):
     """Judge one session-log file and record it; the line to print. Raises ValueError for a file it cannot judge."""
     try:
-        session = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+        session = yamlio.load_text(Path(path).read_text(encoding="utf-8"))
         sid, project = session["session"], session["project"]
         if not in_folders(session_folder(Path(project)), cfg["projects"]):
             return f"{sid} not judged: {project} is not in projects"
