@@ -18,6 +18,7 @@ entities:
   - installed_skill
   - credit
   - tool
+  - agent
 features:
   - skills-proprias-flow-task-idea-triage
   - origens-fixadas-das-skills-instaladas
@@ -33,9 +34,10 @@ features:
   - checagens-de-texto-no-merge-pelo-framework-pre-commit
   - merge-e-fechamento-de-tasks-com-arquivo-do-registro
   - relatorio-de-custo-das-sessoes-por-skill
+  - revisores-do-code-review-num-agente-enxuto-so-de-leitura
 notes: |
   Repo público rcalegario/skills, licença MIT. skills.yaml é a fonte: own (nome, teste, referências) e installed (repo, caminho, commit fixado); scripts/skills.py valida e gera os créditos.
   lib/ guarda os helpers genéricos (YAML, git, grafos) que as skills compartilham; tools/ guarda ferramentas que não são skills, hoje o task-dashboard, uma página local só de leitura das pastas do /task.
   Os hooks de commit e de merge rodam pelo framework pre-commit (.pre-commit-config.yaml), instalado por clone (SETUP.md).
-  Instalação nesta máquina por symlinks em ~/.claude/skills (SETUP.md), sem skills-manager. As skills task e idea-triage leem o home de um config.yaml local ignorado pelo git.
+  Instalação nesta máquina por symlinks em ~/.claude/skills (SETUP.md), sem skills-manager; os agentes que uma skill traz em skills/<nome>/agents/ vão por symlink para ~/.claude/agents (hoje o code-reviewer do code-review). As skills task e idea-triage leem o home de um config.yaml local ignorado pelo git.
   intent e domain são palpite.
