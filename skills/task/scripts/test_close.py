@@ -485,6 +485,14 @@ def test_write_lists_the_sessions_in_first_use_order(archived):
     assert header[-2:-1] == ["- **sessions:** bbb, aaa"]
 
 
+def test_write_lists_a_pr_shared_by_features_once(archived):
+    root, _ = archived
+    write(root, ".specs/features/F1.2-b/feature.yaml", "id: F1.2-b\ntitle: B\nrepo: skills\nstatus: done\npr: %s\n" % (PR % 1))
+    git(root.parent.parent.parent, "commit", "-qam", "one PR")
+    assert write_record(root) == 0
+    assert "- **PRs:** %s\n" % (PR % 1) in closed_md(root)
+
+
 def test_write_timeline_from_journal(archived, capsys):
     root, _ = archived
     assert write_record(root) == 0

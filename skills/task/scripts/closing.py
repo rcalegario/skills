@@ -80,7 +80,7 @@ def header(task: TaskView, today: datetime.date, restore: str) -> list[str]:
     ident = str(readme.get("id") or os.path.basename(task.root))
     repos = ", ".join(f"{r.get('name')} ({r.get('branch') or 'no branch'} -> {r.get('target') or 'main'})"
                       for r in task.repos())
-    prs = [str(feat["pr"]) for _, feat in sorted(task.features.items()) if feat.get("pr")]
+    prs = dict.fromkeys(str(feat["pr"]) for _, feat in sorted(task.features.items()) if feat.get("pr"))
     start = datetime.date.fromisoformat(ident[:10])
     sessions = dict.fromkeys(str(n["session"]) for n in task.journal if isinstance(n, dict) and n.get("session"))
     return [
