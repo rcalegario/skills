@@ -15,6 +15,13 @@ Steps for a fresh clone or a new machine. Each one can run again on a machine al
    for d in ~/Projects/skills/skills/*/; do n=$(basename "$d"); ln -sfn "${d%/}" ~/.claude/skills/"$n"; done
    ```
 
+   Then link the agents the skills ship (run it again after adding a file to a skill's `agents/`):
+
+   ```sh
+   mkdir -p ~/.claude/agents
+   for f in ~/Projects/skills/skills/*/agents/*.md; do ln -sfn "$f" ~/.claude/agents/; done
+   ```
+
 3. Create the personal settings of `task` and `idea-triage` (gitignored; edit `home` if your home repo is elsewhere):
 
    ```sh
