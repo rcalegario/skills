@@ -115,7 +115,7 @@ def step(task):
     if changed:
         return at("consolidate", changed, "%s changed after brief.md" % ", ".join(b["id"] for b in changed))
 
-    if not os.path.isfile(task.path(".specs", "roadmap.yaml")):
+    if not os.path.isfile(task.path(".specs", "roadmap.yaml")) and not task.features:  # an S feature has no roadmap
         return at("plan", [blocker("roadmap.yaml", "roadmap", "missing")], "no .specs/roadmap.yaml")
 
     feature_status = {rid: f.get("status") for rid, f in task.roadmap.items()}
