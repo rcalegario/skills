@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: Read-only reviewer the code-review skill spawns for each review. Reads a diff and the repo and answers with findings; edits nothing.
+description: Reviewer the code-review skill spawns for each review. Reads a diff and the repo and answers with findings; its prompt forbids edits, since Bash itself can write.
 tools: Bash, Read, Grep, Glob
 ---
 
