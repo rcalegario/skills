@@ -614,6 +614,20 @@ def test_step_follows_the_resume_order(task):
     assert full_step(task)["blockers"] == [] and turn_of(task) is True
 
 
+def test_step_without_roadmap_follows_the_feature(task):
+    """An S feature is made without a roadmap: once a feature.yaml exists, plan no longer holds."""
+    stamp(task)
+    write(task, "README.md", README_WT.format(wt="repos/skills"))
+    small = FEATURE.replace("F1.1-template", "F1-small") + "repo: skills\n"
+    write(task, ".specs/features/F1-small/feature.yaml", small.format(status="building"))
+    assert step_of(task) == {"step": "build", "reason": "F1-small is building"}
+    write(task, ".specs/features/F1-small/feature.yaml", small.format(status="done"))
+    write(task, "validations/V-01-published.yaml", V01.replace("status: pending", "status: passed"))
+    assert step_of(task) == {"step": "pr", "reason": "F1-small has no PR"}
+    write(task, "README.md", merged(README_WT.format(wt="null")))
+    assert step_of(task) == {"step": "close", "reason": "no repo has a worktree"}
+
+
 def merged(readme):
     """`readme` with merged recorded on its last repo entry, the one before the closing ---."""
     return readme.replace("---\n\n#", "    merged: 2026-11-20\n---\n\n#")

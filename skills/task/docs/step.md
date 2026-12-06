@@ -10,7 +10,7 @@ The `/task` step comes from the folder: `status.py` prints it on its first line 
 | `close` | the README has `abandoned` and no repo has a `worktree` |
 | `decide` | a decision `open` or `proposed`, not awaiting a spike and not in the `refs` of an open pending item |
 | `consolidate` | no `brief.md`, no `date` or `sources` map in it, or a group of sources whose hash differs from the one stamped in it |
-| `plan` | no `.specs/roadmap.yaml` |
+| `plan` | no `.specs/roadmap.yaml` and no `feature.yaml` (the roadmap is optional: an S feature is made without one) |
 | `spike` | a spike `pending` or `failed` blocks a feature not `done` |
 | `build` | a `feature.yaml`, or a roadmap feature without one, not `done` |
 | `review` | an item not `concluded` and without a `pr_note` |
