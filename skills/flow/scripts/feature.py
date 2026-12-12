@@ -14,6 +14,7 @@ from review import (AXES, REQUIRED_AXES, load_review, review_path, unknown_axes,
 
 SIZES = ("S", "M", "L")
 STATUSES = ("draft", "approved", "building", "review", "done")
+APPROVERS = ("user", "judge")
 TASK_STATUSES = ("todo", "doing", "verifying", "done")
 STARTED = ("verifying", "done")        # a task whose commit exists
 CHECK_STATUSES = ("pending", "pass", "fail")
@@ -86,6 +87,15 @@ def validate(data, root, specs=None, folder=None):
             err("status '%s' needs approved.spec and approved.tasks (run `approve` after the user approves)" % status)
         if not data.get("base"):
             err("status '%s' needs 'base' (recorded by `approve`)" % status)
+    by = approved.get("by") if isinstance(approved, dict) else None
+    if by is not None and not isinstance(by, dict):
+        err("approved.by must map a step to who approved it")
+        by = None
+    for step, who in (by or {}).items():
+        if step not in ("spec", "tasks") or not approved.get(step):
+            err("approved.by.%s names a step with no approval date" % step)
+        elif who not in APPROVERS:
+            err("approved.by.%s must be one of %s" % (step, ", ".join(APPROVERS)))
 
     if folder and size in ("M", "L") and status != "draft":
         spec = os.path.join(folder, "spec.md")

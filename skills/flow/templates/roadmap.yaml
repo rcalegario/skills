@@ -5,6 +5,7 @@ milestones:
   - id: M1
     title: Export
     outcome: Users get reports out of the app.
+    mergeable_alone: "additive: a new export, no existing flow changed"   # every milestone but the last
     features:
       - id: F1.1
         title: CSV export

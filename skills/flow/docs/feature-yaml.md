@@ -14,6 +14,8 @@ kind: stage-reviews            # optional, written by `new --stage-reviews`: a f
 approved:                      # written by `approve`
   spec: null
   tasks: null
+  by: {spec: judge}            # written by `approve --by judge`, only for the steps the judge approved;
+                               # a step left out was approved by the user
 base: null                     # HEAD when the tasks were approved, written by `approve`; the review diffs from it
 test: npm test                 # the whole suite; needed when a check names a test
 

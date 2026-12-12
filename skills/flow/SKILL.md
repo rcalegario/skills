@@ -19,7 +19,7 @@ Every status change, the roadmap approval and the feature skeleton go through th
 | A feature is chosen | `new <feature> --title T --size S\|M\|L [--roadmap F1.1] [--test CMD]` (`--test`: the whole-suite command; a `/task` story adds `--repo`, `--decisions`, `--validations`; `--stage-reviews`: a feature that only carries the stage reviews, with no tasks until a finding needs a fix, see `steps/close.md`) |
 | The user approved the roadmap | `roadmap --approve` |
 | After any hand edit | `check <feature>` |
-| The user approved (M: spec and tasks; L: each in its turn) | `approve <feature> spec`, then for L `approve <feature> tasks` |
+| The user approved (M: spec and tasks; L: each in its turn) | `approve <feature> spec`, then for L `approve <feature> tasks`; add `--by judge` when the `task` skill's judge gave the approval |
 | Starting a task | `set <feature> T<n> doing` |
 | The task's commit is made | `set <feature> T<n> verifying` (records `HEAD`, refused when its subject is not the task's `commit`; `--commit <sha>` on resume or for an earlier commit) |
 | A criterion's checks ran | `set <feature> AC<n> pass\|fail`: a task turns `done` when every check of the criteria it covers passes, and goes back to `verifying` when one fails |
@@ -31,9 +31,9 @@ Every status change, the roadmap approval and the feature skeleton go through th
 | Every check `pass` and every finding in `review.yaml` has an outcome | `finish <feature>` |
 | Resuming, or "where are we" | `roadmap`, `status <feature>` |
 
-`approve` and `roadmap --approve` record the user's approval: run them only in the turn the user gives it.
+`approve` and `roadmap --approve` record the user's approval (or the judge's, with `approve --by judge`): run them only in the turn that approval is given.
 
-Every stop that waits for the user's yes uses the skeleton and the type named at that stop, from `<skill-dir>/reference/approvals.md`.
+Every stop that waits for the user's yes uses the skeleton and the type named at that stop, from `<skill-dir>/reference/approvals.md`; a stop that names a judge category goes first through its **Who answers** section.
 
 ## Steps
 

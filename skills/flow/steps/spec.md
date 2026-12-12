@@ -4,7 +4,7 @@
 
 | Size | Shape | Files | Grill | Approvals | Close |
 |---|---|---|---|---|---|
-| **S** | ≤3 files, one sentence | none: a 1–3 step plan in chat (**plan** format) | never | one "yes" in chat | affected tests green, commit |
+| **S** | ≤3 files, one sentence | none: a 1–3 step plan in chat (**plan** format, judge category `spec`) | never | one "yes" in chat | affected tests green, commit |
 | **M** | clear feature, ≤8 tasks | `spec.md` + `feature.yaml` | offer once | one (spec and tasks together) | suite, checks, review |
 | **L** | several components or an architectural decision | `spec.md` + `feature.yaml`, `design.md` when a choice needs explaining | by default | two (spec, then tasks) | suite, checks, review |
 
@@ -34,7 +34,7 @@ Say which signal fired, then suggest, in this order: (1) **split** into features
 5. Write the criteria (below). Re-read the request sentence by sentence: each sentence lands on a criterion, an `Out of scope` line, or a question.
 6. Write the tasks and checks (below). For L, only after the spec is approved.
 7. **Grill by size.** M: when the draft passes `check`, offer once: "Want me to grill this spec first?" and run the `grilling` skill on a yes. L: run `grilling` before presenting. Bound it to this feature's behaviour and scope; the architecture is `design.md`'s job.
-8. Run `flow.py check <feature>` until it exits 0. Present it in the **plan** format: the criteria, and (M, or L at its second stop) the tasks and the checks. Stop.
+8. Run `flow.py check <feature>` until it exits 0. Present it in the **plan** format (judge category `spec`): the criteria, and (M, or L at its second stop) the tasks and the checks. Stop.
 
 Done when: `check` exits 0, the summary is in chat, and the turn ended waiting for the user. On the approval: `approve <feature> spec` (M approves both; L then writes the tasks and stops again for `approve <feature> tasks`).
 

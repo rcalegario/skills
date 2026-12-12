@@ -63,7 +63,7 @@ def cmd_check(path, root, specs):
     return 0
 
 
-def cmd_approve(path, root, specs, step):
+def cmd_approve(path, root, specs, step, by="user"):
     text, data = load_mapping(path)
     size = data.get("size")
     approved = data.get("approved") if isinstance(data.get("approved"), dict) else {}
@@ -91,6 +91,13 @@ def cmd_approve(path, root, specs, step):
             return 1
         planned["approved"]["tasks"] = today
         planned.update(status="approved", base=base)
+    approvers = dict(approved.get("by") or {})
+    if by != "user":
+        if not approved.get("spec"):
+            approvers["spec"] = by
+        if complete:
+            approvers["tasks"] = by
+        planned["approved"]["by"] = approvers
     if report(*validate(planned, root, specs, os.path.dirname(path))):
         return 1
 
@@ -101,6 +108,8 @@ def cmd_approve(path, root, specs, step):
             set_child(lines, "approved", "tasks", today, after="status")
             set_top(lines, "status", "approved")
             set_top(lines, "base", planned["base"], after="approved")
+        if approvers:
+            set_child(lines, "approved", "by", "{%s}" % ", ".join("%s: %s" % kv for kv in approvers.items()))
 
     edit(path, text, change, lambda d: d.get("status") == planned["status"])
     if complete:
