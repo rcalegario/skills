@@ -7,7 +7,7 @@ For maintainers: what `scripts/close.py` does on its own, with `scripts/archive.
 | Order | Open when | Line |
 |---|---|---|
 | 1 | a README repo has a `worktree` | `<repo>: worktree <path> remains` |
-| 2 | a PR of a repo's features is not `MERGED`, or a local-merge repo's branch (or each task commit once the branch is gone, except a task with its own `repo`) is not in its `target` | the line `task.py merged` prints (`commands.unmerged()`) |
+| 2 | a PR of a repo's features is not `MERGED`, or is `MERGED` into a base other than the repo's `target` (a stacked PR merged into the previous milestone's branch), or a local-merge repo's branch (or each task commit once the branch is gone, except a task with its own `repo`) is not in its `target` | the line `task.py merged` prints (`commands.unmerged()`) |
 | 3 | a decision is `open` or `proposed` | `D-nn is <status>` |
 | 4 | a validation, spike included, is neither `passed` nor `dropped` | `V-nn is <status>` |
 | 5 | a `status.py` check fails | the failure as `status.py` words it |
@@ -54,11 +54,32 @@ With no file left it prints `close preview: no ignored files`. Sizes have one de
 
 With no ignored file it still writes an empty `files.zip` and `files: []`. It prints the two paths. Each kept file is read twice (hash, then zip), which keeps `preview` free of writes.
 
+## retro
+
+`close.py <task> retro` lives in `scripts/retro.py`, which `close.py` loads by file path as `task_retro`. It writes nothing.
+
+It reads every `judge.yaml` of the home the task folder sits in: `<tasks>/*/*/judge.yaml` (open tasks, this one included) and `<tasks>/*/closed/*/judge.yaml` (the copies `write` keeps), `<tasks>` being the task folder's grandparent. A closed copy whose task folder is still in place (a restored task) is left out, so each task counts once. Only answered entries count (`user_answer` `agree` or `disagree`, in any mode), ordered by `date`, then task folder name, then position in the file. A miss is a `disagree` on a `pass` or `pass-with-notes`.
+
+```
+retro: <n> answered in this task, <m> in <k> tasks of the home
+category       mode    task       cumulative  last-10 misses  proposal
+spec           shadow  3/3 100%   3/3 100%    0               - (3 of 15)
+...                                                            one row per category of verdict.STOPS
+disagreements:
+  JV-nnn <stop> <target> · <verdict> · <user_note>               this task's, in order; `disagreements: none` without any
+```
+
+- `mode` is the category's in `autonomy.yaml` (or its example); `task` and `cumulative` are `<agreed>/<answered> <percent>`, `0/0 -` with none; `last-10 misses` counts the misses among the category's last 10 cumulative answers.
+- `proposal` comes from `autonomy.meets()` (docs/autonomy.md): a `shadow` category that meets the threshold shows `leave shadow`, else `- (<answered> of 15)`; an `auto` category that meets it shows `-`, else `back to shadow`.
+- With no `judge.yaml` in the task, or no answered entry in it, the only line is `retro: no judged stops in this task`.
+- Another task's `judge.yaml` that is not valid YAML is left out with `WARNING: <path> left out: <reason>`, printed first; this task's own stops it, as every command does.
+- An invalid `autonomy.yaml` prints `ERROR: <the faults>`, as `task.py autonomy` does, and exits 1. Otherwise exit 0.
+
 ## write, remove and restore
 
 The three commands live in `scripts/closing.py`, which `close.py` loads by file path as `task_closing`. Each refusal prints one `ERROR: <reason>` line per reason and exits 1, writing nothing.
 
-`close.py <task> write [--follow-up TEXT]...` refuses when `git status --porcelain -uall` lists any path in the task folder (ignored files do not count), when the closed folder lacks `manifest.yaml` or `files.zip`, or when `closed.md` already exists. The commit it reads (`HEAD`) is then the one that holds the whole folder. It writes three files into the closed folder and prints their paths:
+`close.py <task> write [--follow-up TEXT]...` refuses when `git status --porcelain -uall` lists any path in the task folder (ignored files do not count), when the closed folder lacks `manifest.yaml` or `files.zip`, or when `closed.md` already exists. The commit it reads (`HEAD`) is then the one that holds the whole folder. It writes three files into the closed folder, and a fourth when the task has a `judge.yaml`, and prints their paths:
 
 - `closed.md`:
   - The header: `# <id> <title>`, then `link` (`none` when the README has none), `repos` as `<name> (<branch> -> <target>)` in README order (`target` defaults to `main`), the distinct `pr:` of the features in id order (one PR shared by several features is listed once), `start` (the date in the id), `end` (today), `duration` in days, `sessions` (the distinct `session` of the journal notes in first-use order, `none` when no note has one), and `restore: <HEAD short sha>`; an abandoned task adds `abandoned: <date> · <first sentence of abandoned_why>` after the PRs.
@@ -67,6 +88,7 @@ The three commands live in `scripts/closing.py`, which `close.py` loads by file 
   - `## Restore`: the `restore` command, with the closed folder's path from the home's root.
 - `pending.yaml`: every `P-n` with `status: open`, fields and values unchanged; `[]` when none.
 - `follow-ups.yaml`: one `FU-n` per `--follow-up`, in order, with `text`, `refs` (the `D-`, `V-`, `P-`, `J-` and `AC-` ids the text cites, in order, once each), `status: open` and `closed: null`; `[]` without any.
+- `judge.yaml`: a byte-for-byte copy of the task's, when it has one, so the retros of later tasks still count its answers once the task folder is removed.
 
 `close.py <task> remove` refuses when `closed.md`, `manifest.yaml` or `files.zip` is missing. Then it lists every other reason at once: `closed.md` has a `TODO` line; the closed folder has an uncommitted or untracked path other than `files.zip` (which the home ignores); the task folder has one; `closed.md` has no `restore:` line, or the task folder at `HEAD` differs from the `restore:` commit (`git diff --quiet <sha> HEAD -- <task>`), so `restore` would not bring all of it back (`<task> changed since the restore commit <sha>, ...`: a note committed after `write`); and, for each kept manifest entry, `files.zip` lacks it (`files.zip: <entry> missing`) or holds it with another SHA-256 (`files.zip: <entry> sha256 mismatch`), or `files.zip` is not a zip at all (`files.zip: not a zip file`). With none, from the task folder's parent it runs `git rm -r -q -- <task>` and `git commit -q -m "docs(<slug>): remove the closed task folder" -- <task>`, so nothing else staged goes into that commit, deletes what git left (the ignored files) and prints `removed <task> in <sha>`. `<slug>` is the folder name without its `YYYY-MM-DD-HHMM-` prefix.
 

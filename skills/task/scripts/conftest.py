@@ -1,5 +1,14 @@
 """Shared fixtures of the task scripts' tests."""
+import os
+import sys
+
 import pytest
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", ".."))
+from lib import modules  # noqa: E402
+
+autonomy = modules.load(os.path.join(HERE, "autonomy.py"), "task_autonomy")
 
 FILES = {
     "README.md": "---\nid: 2026-11-20-1000-x\ntitle: X\nrepos:\n  - name: app\n    main: true\n---\n\n# X\n",
@@ -26,6 +35,14 @@ FILES = {
 @pytest.fixture(autouse=True)
 def no_session_id(monkeypatch):
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def autonomy_file(tmp_path_factory, monkeypatch):
+    """The autonomy.yaml a test reads and writes, missing at first, never the owner's own."""
+    path = tmp_path_factory.mktemp("skill") / "autonomy.yaml"
+    monkeypatch.setattr(autonomy, "FILE", str(path))
+    return path
 
 
 @pytest.fixture

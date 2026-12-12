@@ -3,6 +3,7 @@
 
 Usage:
     python close.py [task-dir] check
+    python close.py [task-dir] retro
     python close.py [task-dir] preview [--exclude GLOB]...
     python close.py [task-dir] archive [--exclude GLOB]...
     python close.py [task-dir] write [--follow-up TEXT]...
@@ -18,6 +19,9 @@ a validation neither passed nor dropped (an item's pr_note does not excuse it), 
 status.py checks. Open pending items do not hold it: they move with the closed task. Exits 0 when nothing is open, 2 on a folder that
 is not a task. The folder layout is in ../reference/format.md.
 
+`retro` prints, per judge category, the owner's agreement with the judge in this task and in every
+task of the home, and the misses among the last answers; it writes nothing. Exit 1 on an invalid autonomy.yaml.
+
 `preview [--exclude G]...` lists the files git ignores in the task folder (caches left out), the groups
 of files with the same content, the files an --exclude glob drops, and what one copy per content saves;
 it writes nothing. A README worktree or a nested repository stops it with exit 1.
@@ -28,7 +32,7 @@ files.zip.part, and manifest.yaml mapping every path to its entry; an existing f
 
 `write`, after archive and on a committed task folder, writes ../closed/<task>/closed.md: the header from the
 README and the features, the timeline from the journal, TODO under Summary and Lessons, and the restore command; pending.yaml with the open P-n; follow-ups.yaml
-with one FU-n per --follow-up.
+with one FU-n per --follow-up; and a copy of judge.yaml when the task has one, for later retros.
 
 `remove`, once closed.md has no TODO line, the closed folder is committed and files.zip holds every manifest
 entry with its sha256, runs git rm -r on the task folder, deletes what is left of it and commits the removal.
@@ -57,6 +61,7 @@ from lib import yamlio  # noqa: E402
 commands = modules.load(os.path.join(HERE, "commands.py"), "task_commands")  # unmerged(), shared with merged
 archive = modules.load(os.path.join(HERE, "archive.py"), "task_archive")
 closing = modules.load(os.path.join(HERE, "closing.py"), "task_closing")
+retro = modules.load(os.path.join(HERE, "retro.py"), "task_retro")
 target = modules.load(os.path.join(HERE, "target.py"), "task_target")  # home_dir
 
 OPEN_DECISION = ("open", "proposed")
@@ -89,6 +94,15 @@ def cmd_check(root: str, _args: argparse.Namespace) -> int:
     if lines:
         return print_open(lines)
     print("close check: nothing open")
+    return 0
+
+
+def cmd_retro(root: str, _args: argparse.Namespace) -> int:
+    try:
+        print("\n".join(retro.lines(root)))
+    except retro.autonomy.Invalid as exc:
+        print(f"ERROR: {exc}")
+        return 1
     return 0
 
 
@@ -136,7 +150,7 @@ def cmd_restore(closed: str, _args: argparse.Namespace) -> int:
     return print_lines(lambda: closing.restore(closed))
 
 
-COMMANDS = {"check": cmd_check, "preview": cmd_preview, "archive": cmd_archive,
+COMMANDS = {"check": cmd_check, "retro": cmd_retro, "preview": cmd_preview, "archive": cmd_archive,
             "write": cmd_write, "remove": cmd_remove, "restore": cmd_restore}
 NOT_ON_TASK = {"restore"}  # runs on the closed folder, once the task folder is gone
 
@@ -163,6 +177,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--status", choices=("done", "dropped"), default="done", help="with --close-item")
     sub = ap.add_subparsers(dest="command")
     sub.add_parser("check")
+    sub.add_parser("retro")
     for name in ("preview", "archive"):
         sub.add_parser(name).add_argument("--exclude", action="append", default=[], metavar="GLOB",
                                           help="drop the files whose task-relative path matches (repeatable)")

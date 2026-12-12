@@ -355,6 +355,212 @@ def test_validate_refuses_an_attachment_with_a_path(folder, capsys, given, shown
     assert text(folder, "validations/V-01-published.yaml") == before
 
 
+def judge_reply(block):
+    return "I read D-01 and the spec.\n\n```yaml\njudge:\n  verdict: pass\n  reason: \"old\"\n  signals: []\n" \
+           "  notes: []\n```\n\nFinal answer:\n\n```yaml\n%s```\n" % block
+
+
+def judge(root, block, *extra):
+    return run(root, "judge", "--stop", "spec", "--target", "F1.1-csv", "--answer", judge_reply(block), *extra)
+
+
+def test_judge_records_a_valid_verdict(folder, capsys):
+    block = ("judge:\n  verdict: pass-with-notes\n  reason: \"Follows D-01: stays in scope\"\n  signals: []\n"
+             "  notes:\n    - \"AC2 should name the exit code\"\n")
+    assert judge(folder, block) == 0
+    assert judge(folder, block.replace("pass-with-notes", "escalate").replace("signals: []", "signals: [doubt]")) == 0
+    entries = load(folder, "judge.yaml")
+    assert [e["id"] for e in entries] == ["JV-001", "JV-002"]
+    assert entries[0] == {"id": "JV-001", "date": datetime.date.today(), "stop": "spec", "target": "F1.1-csv",
+                          "mode": "shadow", "model": "opus", "verdict": "pass-with-notes",
+                          "reason": "Follows D-01: stays in scope", "signals": [],
+                          "notes": ["AC2 should name the exit code"], "user_answer": None}
+    assert (entries[1]["verdict"], entries[1]["signals"]) == ("escalate", ["doubt"])
+    out = capsys.readouterr().out
+    assert "JV-001 pass-with-notes · " in out and "JV-002 escalate · " in out
+
+
+VALID = "judge:\n  verdict: pass\n  reason: \"Plain spec\"\n  signals: []\n  notes: []\n"
+NOTED = VALID.replace("verdict: pass", "verdict: pass-with-notes").replace("notes: []", "notes: [\"n\"]")
+ESCALATED = VALID.replace("verdict: pass", "verdict: escalate").replace("signals: []", "signals: [doubt]")
+
+
+@pytest.fixture
+def draw(monkeypatch):
+    """Sets whether the next auto stops are drawn for the owner's sample."""
+    module = sys.modules["task_autonomy"]
+    return lambda drawn: monkeypatch.setattr(module, "drawn", lambda: drawn)
+
+
+def test_judge_in_shadow_asks_the_user(folder, draw, capsys):
+    draw(False)
+    for block in (VALID, NOTED, ESCALATED):
+        assert judge(folder, block) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert [line for line in out if line.startswith("JV-")] == [
+        "JV-001 pass · ask the user: shadow", "JV-002 pass-with-notes · ask the user: shadow",
+        "JV-003 escalate · ask the user: shadow"]
+    assert {e["mode"] for e in load(folder, "judge.yaml")} == {"shadow"}
+
+
+def test_judge_in_auto_goes_on(folder, draw, capsys):
+    run(folder, "autonomy", "--stop", "spec", "--mode", "auto")
+    draw(False)
+    assert judge(folder, VALID) == 0 and judge(folder, NOTED) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert [line for line in out if line.startswith("JV-")] == [
+        "JV-001 pass · go on: auto", "JV-002 pass-with-notes · go on: auto"]
+    assert {e["mode"] for e in load(folder, "judge.yaml")} == {"auto"}
+
+
+def test_judge_in_auto_asks_on_escalate_or_sample(folder, draw, capsys):
+    run(folder, "autonomy", "--stop", "spec", "--mode", "auto")
+    draw(False)
+    assert judge(folder, ESCALATED) == 0
+    draw(True)
+    assert judge(folder, ESCALATED) == 0 and judge(folder, VALID) == 0 and judge(folder, NOTED) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert [line for line in out if line.startswith("JV-")] == [
+        "JV-001 escalate · ask the user: escalate", "JV-002 escalate · ask the user: escalate",
+        "JV-003 pass · ask the user: sample", "JV-004 pass-with-notes · ask the user: sample"]
+    assert {e["mode"] for e in load(folder, "judge.yaml")} == {"auto"}
+
+
+def test_judge_records_the_category_model(folder):
+    run(folder, "autonomy", "--stop", "spec", "--model", "sonnet")
+    assert judge(folder, VALID) == 0
+    run(folder, "autonomy", "--stop", "spec", "--model", "haiku")
+    assert run(folder, "judge", "--stop", "close", "--target", "task", "--answer", judge_reply(VALID)) == 0
+    assert judge(folder, VALID) == 0
+    assert [e["model"] for e in load(folder, "judge.yaml")] == ["sonnet", "haiku", "haiku"]
+
+
+@pytest.mark.parametrize("reply, fault", [
+    ("No block at all.", "no `judge:` block"),
+    ("```yaml\njudge:\n  verdict: [pass\n```\n", "not valid YAML"),
+    ("```yaml\njudge: pass\n```\n", "`judge:` must hold a mapping"),
+    ("```yaml\n" + VALID.replace("  notes: []\n", "") + "```\n", "missing notes"),
+    ("```yaml\n" + VALID + "  extra: 1\n```\n", "unknown key extra"),
+    ("```yaml\n" + VALID.replace("verdict: pass", "verdict: ok") + "```\n", "verdict ok is not one of"),
+    ("```yaml\n" + VALID.replace("\"Plain spec\"", "\"\"") + "```\n", "reason must be a non-empty text"),
+    ("```yaml\n" + VALID.replace("signals: []", "signals: [doubt]") + "```\n", "signals must be empty unless"),
+    ("```yaml\n" + VALID.replace("verdict: pass", "verdict: escalate") + "```\n", "escalate names no signal"),
+    ("```yaml\n" + VALID.replace("verdict: pass", "verdict: escalate").replace("[]", "[gut]", 1) + "```\n",
+     "unknown signal gut"),
+    ("```yaml\n" + VALID.replace("notes: []", "notes: [\"x\"]") + "```\n", "pass has notes"),
+    ("```yaml\n" + VALID.replace("verdict: pass", "verdict: pass-with-notes") + "```\n", "pass-with-notes has no notes"),
+    ("```yaml\n" + VALID.replace("notes: []", "notes: x") + "```\n", "notes must be a list of texts"),
+])
+def test_judge_refuses_a_malformed_answer(folder, capsys, reply, fault):
+    assert run(folder, "judge", "--stop", "spec", "--target", "F1.1-csv", "--answer", reply) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("ERROR: ") and fault in out, out
+    assert "the stop goes to the user" in out
+    assert not (folder / "judge.yaml").exists()
+
+
+def test_judge_takes_the_last_judge_block(folder):
+    assert judge(folder, VALID.replace("Plain spec", "the last one")) == 0
+    assert load(folder, "judge.yaml")[0]["reason"] == "the last one"
+
+
+def test_answer_records_agree_or_disagree(folder, capsys):
+    assert judge(folder, VALID) == 0 and judge(folder, VALID) == 0
+    assert run(folder, "answer", "JV-002", "--disagree", "--why", "AC3 needed the exit code") == 0
+    entries = load(folder, "judge.yaml")
+    assert (entries[1]["user_answer"], entries[1]["user_note"]) == ("disagree", "AC3 needed the exit code")
+    assert entries[0]["user_answer"] is None and "user_note" not in entries[0]
+    assert run(folder, "answer", "JV-002", "--disagree", "--why", "AC4 too") == 0
+    assert load(folder, "judge.yaml")[1]["user_note"] == "AC4 too"
+    assert run(folder, "answer", "JV-002", "--agree") == 0
+    assert run(folder, "answer", "JV-001", "--agree") == 0
+    entries = load(folder, "judge.yaml")
+    assert [(e["user_answer"], "user_note" in e) for e in entries] == [("agree", False), ("agree", False)]
+    assert "JV-002 disagree\n" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("args, fault", [
+    (("JV-009", "--agree"), "JV-009 is not defined in judge.yaml"),
+    (("JV-001", "--disagree"), "--disagree needs --why"),
+    (("JV-001", "--agree", "--why", "x"), "--agree takes none"),
+])
+def test_answer_refuses_unknown_id_or_missing_reason(folder, capsys, args, fault):
+    assert judge(folder, VALID) == 0
+    before = text(folder, "judge.yaml")
+    assert run(folder, "answer", *args) == 1
+    out = capsys.readouterr().out
+    assert "ERROR: " in out and fault in out, out
+    assert text(folder, "judge.yaml") == before
+
+
+EXAMPLE_LINES = ["spec: shadow, opus", "build-ask: shadow, opus", "findings: shadow, sonnet",
+                 "manual-checks: shadow, sonnet", "pr-open: shadow, sonnet", "feedback: shadow, sonnet",
+                 "close: shadow, haiku"]
+
+
+def autonomy_text(lines=EXAMPLE_LINES):
+    """autonomy.yaml holding `lines`, each written as `task.py autonomy` prints it."""
+    return "".join("%s: {mode: %s, model: %s}\n" % ((line.split(": ")[0],) + tuple(line.split(": ")[1].split(", ")))
+                   for line in lines)
+
+
+def test_autonomy_prints_each_category_and_its_file(folder, autonomy_file, capsys):
+    assert run(folder, "autonomy") == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[:8] == ["from autonomy.example.yaml: no autonomy.yaml yet"] + EXAMPLE_LINES
+    autonomy_file.write_text(autonomy_text(EXAMPLE_LINES[:-1] + ["close: auto, haiku"]), encoding="utf-8")
+    assert run(folder, "autonomy") == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "from autonomy.yaml" and out[7] == "close: auto, haiku"
+
+
+def test_autonomy_flips_one_field(folder, autonomy_file, capsys):
+    assert run(folder, "autonomy", "--stop", "findings", "--mode", "auto") == 0
+    assert capsys.readouterr().out.splitlines()[0] == "findings mode: shadow -> auto"
+    assert run(folder, "autonomy", "--stop", "findings", "--model", "opus") == 0
+    assert capsys.readouterr().out.splitlines()[0] == "findings model: sonnet -> opus"
+    flipped = yaml.safe_load(autonomy_file.read_text(encoding="utf-8"))
+    expected = {line.split(": ")[0]: dict(zip(("mode", "model"), line.split(": ")[1].split(", ")))
+                for line in EXAMPLE_LINES}
+    expected["findings"] = {"mode": "auto", "model": "opus"}
+    assert flipped == expected
+    assert autonomy_file.read_text(encoding="utf-8").startswith("# "), "the example's comment is kept"
+
+
+@pytest.mark.parametrize("args, fault", [
+    (("--stop", "deploy", "--mode", "auto"), "unknown category deploy"),
+    (("--stop", "spec", "--mode", "always"), "mode always is not one of shadow, auto"),
+    (("--stop", "spec", "--model", "gpt"), "model gpt is not one of opus, sonnet, haiku"),
+    (("--stop", "spec"), "--stop needs --mode or --model"),
+    (("--mode", "auto"), "--stop needs --mode or --model"),
+])
+def test_autonomy_refuses_an_unknown_value(folder, autonomy_file, capsys, args, fault):
+    assert run(folder, "autonomy", *args) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("ERROR: ") and fault in out, out
+    assert not autonomy_file.exists()
+
+
+@pytest.mark.parametrize("text, fault", [
+    (autonomy_text(EXAMPLE_LINES[:-1]), "misses category close"),
+    (autonomy_text(EXAMPLE_LINES + ["deploy: auto, opus"]), "unknown category deploy"),
+    (autonomy_text(["spec: never, opus"] + EXAMPLE_LINES[1:]), "spec: mode never is not one of shadow, auto"),
+    (autonomy_text(EXAMPLE_LINES[:-1] + ["close: shadow, gpt"]), "close: model gpt is not one of opus, sonnet, haiku"),
+    ("spec: {mode: [\n", "not valid YAML"),
+])
+def test_autonomy_refuses_a_broken_file(folder, autonomy_file, capsys, text, fault):
+    autonomy_file.write_text(text, encoding="utf-8")
+    before = autonomy_file.read_text(encoding="utf-8")
+    for args in (("autonomy",), ("autonomy", "--stop", "spec", "--mode", "auto"),
+                 ("judge", "--stop", "spec", "--target", "F1.1-csv", "--answer", judge_reply(VALID))):
+        assert run(folder, *args) == 1
+        out = capsys.readouterr().out
+        assert out.startswith("ERROR: ") and fault in out, out
+    assert "the stop goes to the user" in out
+    assert autonomy_file.read_text(encoding="utf-8") == before
+    assert not (folder / "judge.yaml").exists()
+
+
 def test_close_stamps_the_pending_item(folder):
     run(folder, "new", "pending", "--with", "ana", "--action", "Ask")
     assert run(folder, "close", "P-1", "--link", "https://example.com/c/1") == 0
@@ -702,6 +908,24 @@ def test_merged_refuses_open_or_closed_pr(tmp_path, monkeypatch, capsys):
     assert (root / "README.md").read_text(encoding="utf-8") == before
 
 
+@pytest.mark.parametrize("target", [None, "custom"])
+def test_merged_refuses_a_pr_merged_into_another_base(tmp_path, monkeypatch, capsys, target):
+    fakegit.install(monkeypatch)
+    gh = fakegh.install(monkeypatch)
+    goal = target or "main"
+    gh.pr(PR % 1, "MERGED", base=goal)
+    gh.pr(PR % 2, "MERGED", base="feat/x-m1")
+    extra = {"target": target} if target else {}
+    root = merge_folder(tmp_path, [repo_entry("skills", tmp_path / "o", main="true", **extra)],
+                        {"F1.1-a": ("skills", PR % 1, []), "F2.1-b": ("skills", PR % 2, [])})
+    before = (root / "README.md").read_text(encoding="utf-8")
+    assert run(root, "merged") == 1
+    out = capsys.readouterr().out
+    assert "F2.1-b: PR %s merged into feat/x-m1, not %s" % (PR % 2, goal) in out
+    assert "F1.1-a" not in out
+    assert (root / "README.md").read_text(encoding="utf-8") == before
+
+
 def test_merged_refuses_branch_outside_target(tmp_path, monkeypatch, capsys):
     git = fakegit.install(monkeypatch)
     fakegh.install(monkeypatch)
@@ -865,14 +1089,95 @@ def test_feedback_step_records_a_round_feature():
     assert "**review** format" in triage and "--action fix --task T<n>" in triage
 
 
-def test_feedback_step_sends_only_outbound():
-    steps = feedback_steps()
-    sends = [n for n, body in steps.items() if re.search(r"push|thread_action\.py|gh pr comment", body)]
-    assert sends and all("**outbound**" in steps[n] for n in sends), sends
-    assert "locally" in steps[5] and "**outbound**" not in steps[5]
-    last = steps[max(steps)]
-    assert "flow.py finish <round>" in last and "journal" in last and "--commit" in last
+REPLY_OPENING = "`🤖 *Written by Claude (AI assistant) on behalf of the PR author.*`"
 
+
+def test_feedback_step_runs_the_round_under_one_judge_stop():
+    steps = feedback_steps()
+    stops = [n for n, body in steps.items() if "judge category `feedback`" in body]
+    assert stops == [4, 6], stops
+    triage = steps[4]
+    assert "**review** format" in triage and "reply draft" in triage and REPLY_OPENING in triage
+    assert "--action fix --task T<n>" in triage
+    assert "locally" in steps[5] and "git merge" in steps[5] and "documents a rebase" in steps[5]
+    send = steps[6]
+    assert "no stop of its own" in send and "git push" in send and "thread_action.py" in send
+    assert "gh pr comment --body-file" in send
+    assert "--force-with-lease" in send and "**outbound**" in send
+    assert send.count("**outbound**") == 1 and send.index("--force-with-lease") < send.index("**outbound**")
+    close = next(body for body in steps.values() if "flow.py finish <round>" in body)
+    assert "journal" in close and "--commit" in close
+
+
+def test_feedback_step_asks_escalated_findings_last():
+    steps = feedback_steps()
+    triage = steps[4]
+    assert "`ask the user: escalate`" in triage and "`auto`" in triage and "`reason`" in triage
+    assert "keep no outcome" in triage
+    escalated = steps[7]
+    assert "**question**" in escalated and "same round" in escalated
+    assert "their triage (step 4)" in escalated and "`finding <round> R-n --action ...`" in escalated
+    assert "reply drafts" in escalated and "step 5 on" in escalated
+    assert "flow.py finish <round>" in steps[8]
+
+
+def test_feedback_step_escalate_without_a_finding_goes_to_the_owner():
+    triage = feedback_steps()[4]
+    rule = triage[triage.index("names no `R-n` of the round"):]
+    assert "the whole triage goes to the owner" in rule and "as in shadow" in rule
+    assert "no outcome is recorded" in rule and "nothing is fixed, pushed or posted" in rule
+
+
+def test_feedback_step_fixes_a_milestone_pr_in_a_detached_worktree():
+    steps = feedback_steps()
+    add = "`git -C <origin> worktree add --detach <task>/repos/<repo>-<mid> origin/<branch>-<mid>`"
+    assert add in steps[1] and "`--root`" in steps[1] and "never writes to the task worktree" in steps[1]
+    assert "`git push origin HEAD:refs/heads/<branch>-<mid>`" in steps[6]
+    assert "`git -C <origin> worktree remove <task>/repos/<repo>-<mid>`" in steps[8]
+    assert "steps/pr.md" in steps[1]
+
+
+def test_pr_step_merges_earlier_milestone_fixes():
+    text = open(os.path.join(SKILL_DIR, "steps", "pr.md"), encoding="utf-8").read()
+    head_base = text.split("2. **Head and base.**", 1)[1].split("\n3. ", 1)[0]
+    fixes = head_base.split("Fixes: ", 1)[1]
+    assert "`git merge origin/<branch>-<mid>`" in fixes and "each earlier milestone PR" in fixes
+    assert "before the push" in fixes
+    assert "before the next feature's build starts" in fixes
+    assert "whose head still exists on the remote" in fixes and "already in the target" in fixes
+
+def test_feedback_step_ends_starting_the_watch():
+    steps = feedback_steps()
+    watch = steps[max(steps)]
+    assert "Monitor" in watch and "`python <skill-dir>/scripts/watch.py <task> --pr <url> --state <file>`" in watch
+    assert "the same `--state`" in watch
+    assert "`timeout_ms` 1800000" in watch and "re-arm" in watch and "until the script exits" in watch
+    assert "new round" in watch and "build task this same session has in progress" in watch
+    assert "TaskStop" in watch
+    assert "When no watch of this PR runs in this session" in watch and "keep it" in watch
+    assert "go to step 9" in steps[2] and "say so and stop" not in steps[2]
+
+
+def test_pr_step_watches_the_pr_it_opened():
+    text = open(os.path.join(SKILL_DIR, "steps", "pr.md"), encoding="utf-8").read()
+    end = text.split("5. **End of a milestone PR.**", 1)[1].split("\n", 1)[0]
+    assert "new window" in end and "starts the watch" in end and "`feedback.md` step 9" in end
+    assert "End the session there" not in end and "/clear" not in end
+    assert "After the final PR it starts the watch too" in end
+
+
+def test_resume_reads_an_open_pr():
+    text = open(os.path.join(SKILL_DIR, "steps", "resume.md"), encoding="utf-8").read()
+    pr = text.split("3. ", 1)[1].split("\n\n", 1)[0]
+    assert "`pr:`" in pr and "`OPEN`" in pr and "`feedback.md` step 2" in pr
+    assert "`steps/feedback.md`" in pr and "waits on its reviewer" in pr
+
+
+def test_router_outbound_rule_names_the_feedback_round():
+    router = open(os.path.join(SKILL_DIR, "SKILL.md"), encoding="utf-8").read()
+    rule = router.split("- **Outbound needs a yes.**", 1)[1].split("\n- ", 1)[0]
+    assert "review round" in rule and "judge's pass" in rule and "`steps/feedback.md`" in rule
+    assert "force push" in rule and "temporary worktree" in rule
 
 def test_merge_reads_an_open_pr_before_stopping():
     text = open(os.path.join(SKILL_DIR, "steps", "finish.md"), encoding="utf-8").read()
@@ -882,6 +1187,22 @@ def test_merge_reads_an_open_pr_before_stopping():
                                       "fetch_comments.py --pr <n>")]
     to_feedback, stop = merge.index("go to `steps/feedback.md`"), merge.index("waits on its reviewer: say so and stop")
     assert max(reads) < to_feedback < stop
+
+
+def test_finish_step_ends_with_the_close_command():
+    text = open(os.path.join(SKILL_DIR, "steps", "finish.md"), encoding="utf-8").read()
+    end = text.split("## finish\n", 1)[1].strip().rsplit("\n", 1)[-1]
+    end = end[end.index("Then print"):]
+    assert "`status.py <task> --next`" in end and "`/task <slug> close`" in end
+    assert "and stop" in end and "only when the user asks for it" in end
+
+
+def test_resume_waits_for_the_close_ask():
+    text = open(os.path.join(SKILL_DIR, "steps", "resume.md"), encoding="utf-8").read()
+    close = text.split("\n4. **At Step `close`**", 1)[1].split("\n\n", 1)[0]
+    assert "Route is `step close`" in close
+    assert "`continue` included" in close and "`question` or `item` route first" in close
+    assert close.index("first") < close.index("`/task <slug> close`") < close.index("stop")
 
 
 def test_router_step_files_match_status():
@@ -913,6 +1234,53 @@ def test_router_names_every_command_and_option():
         assert not absent, "the router's `%s` leaves out %s" % (command, absent)
 
 
+def test_router_names_next_and_the_plan_row_ends_with_it():
+    router = open(os.path.join(SKILL_DIR, "SKILL.md"), encoding="utf-8").read()
+    assert "`status.py <task> --next` prints only the command that opens the next session" in router
+    assert "`/task <slug> <F-id>`" in router and "`/task <slug> <step>`" in router
+    rows = dict(re.findall(r"^\| `(\w+)` \| `steps/[\w.-]+` \| (.*) \|$", router_section("Steps"), re.M))
+    assert "ends with the first feature's command" in rows["plan"]
+    assert "first feature with" not in rows["plan"]
+
+
+def test_plan_step_ends_with_the_next_command():
+    text = open(os.path.join(SKILL_DIR, "steps", "plan.md"), encoding="utf-8").read()
+    end = text.split("**End of the plan session.**", 1)[1].split("\n", 1)[0]
+    assert "`flow.py roadmap --approve`" in end and "`status.py <task> --next`" in end
+    assert "open a new session" in end
+    assert "without starting the first feature's spec" in end
+
+
+def test_pr_step_opens_a_stacked_milestone_pr():
+    text = open(os.path.join(SKILL_DIR, "steps", "pr.md"), encoding="utf-8").read()
+    head_base = text.split("2. **Head and base.**", 1)[1].split("\n3. ", 1)[0]
+    assert "`git push origin HEAD:refs/heads/<branch>-<milestone id in lower case>`" in head_base
+    assert "The final PR pushes the task branch" in head_base
+    base = head_base.split("Base: ", 1)[1]
+    order = ["the PR base the repo documents", "the latest earlier milestone PR of the same repo",
+             "`gh pr view <url> --json state,headRefName`",
+             "merged or closed, or there is none, the repo's target"]
+    assert all(p in base for p in order) and [base.index(p) for p in order] == sorted(base.index(p) for p in order)
+    stop = text.split("\n3. ", 1)[1].split("\n4. ", 1)[0]
+    assert "judge category `pr-open`" in stop and "`gh pr create --draft --base <base> --head <head>`" in stop
+    assert "`mergeable_alone` reason" in stop and "diff range" in stop
+    assert "`flow.py pr <feature> --url U`" in text.split("\n4. ", 1)[1].split("\n5. ", 1)[0]
+    end = text.split("5. **End of a milestone PR.**", 1)[1].split("\n", 1)[0]
+    assert "`status.py <task> --next`" in end and "open a new session" in end
+    assert "(`merge: local` in the README;" in text and "gets no milestone PR" in text
+
+
+def test_format_documents_merge_local():
+    def read(*parts):
+        return open(os.path.join(SKILL_DIR, *parts), encoding="utf-8").read()
+    repos = read("reference", "format.md").split("## Repos", 1)[1]
+    assert "    merge: local " in repos
+    assert "`merge: local` marks a repo whose work merges into its `target` on this machine, with no PR" in repos
+    assert "no PR when a milestone ends" in repos
+    folder = read("steps", "start.md").split("3. **Folder.**", 1)[1].split("\n", 1)[0]
+    assert "`merge: local` on a repo whose work merges locally into its target" in folder
+
+
 def test_router_names_every_close_command():
     import close as close_cli
     router = open(os.path.join(SKILL_DIR, "SKILL.md"), encoding="utf-8").read()
@@ -920,6 +1288,8 @@ def test_router_names_every_close_command():
     folder = {"restore": "<closed-folder>"}  # restore runs on the closed folder, once the task folder is gone
     absent = sorted(c for c in sub.choices if "`close.py %s %s" % (folder.get(c, "<task>"), c) not in router)
     assert not absent, "the router names no `close.py <task|closed-folder> <command>` for %s" % absent
+    retro_row = next(line for line in router.splitlines() if "`close.py <task> retro`" in line)
+    assert "writes nothing" in retro_row, "the router does not say that the retro writes nothing"
     spans = re.findall(r"`(close\.py [^`]*)`", router)
     top = {o for a in close_cli.build_parser()._actions for o in a.option_strings if o not in ("-h", "--help")}
     absent = sorted(o for o in top if not any(re.search(re.escape(o) + r"(\s|\]|$)", s) for s in spans))
@@ -929,18 +1299,35 @@ def test_router_names_every_close_command():
     assert "close.py <task> check" in first, "steps/close.md does not start with the check"
 
 
+def test_close_step_runs_the_retro_before_the_preview():
+    steps = open(os.path.join(SKILL_DIR, "steps", "close.md"), encoding="utf-8").read()
+    numbered = steps.split("\n1. ", 1)[1]
+    retro = numbered.index("close.py <task> retro")
+    assert numbered.index("close.py <task> check") < retro < numbered.index("close.py <task> preview")
+    step = numbered[numbered.rindex("\n", 0, retro):numbered.index("\n", retro)]
+    for needed in ("no judged stops", "its source", "**plan** stop", "names no judge category",
+                   "task.py <task> autonomy --stop <category> --mode <mode>", "--follow-up", "`JV`"):
+        assert needed in step, "the retro step of steps/close.md says nothing of %s" % needed
+    write_step = numbered[numbered.index("close.py <task> write"):]
+    assert "rubric rule" in write_step.split("\n", 1)[0], "the write step does not carry the retro's rules"
+
+
 def test_close_steps_write_before_remove():
     steps = open(os.path.join(SKILL_DIR, "steps", "close.md"), encoding="utf-8").read()
     numbered = steps.split("\n1. ", 1)[1]
-    order = [numbered.index("close.py <task> %s" % c) for c in ("archive", "write", "remove")]
+    order = [numbered.rindex("close.py <task> %s" % c) for c in ("archive", "write", "remove")]
     assert order == sorted(order), "steps/close.md runs archive, write and remove out of order"
     between = numbered[order[1]:order[2]]
-    for needed in ("TODO", "Summary", "Lessons", "commit", "**outbound**"):
+    for needed in ("TODO", "Summary", "Lessons", "commit"):
         assert needed in between, "steps/close.md says nothing of %s between write and remove" % needed
-    run_remove = numbered.rindex("close.py <task> remove")  # the step that runs it, after the one that asks
+    assert "**outbound**" not in steps, "steps/close.md still stops before the removal"
+    run_remove = numbered.rindex("close.py <task> remove")  # the step that runs it, after the stop that names it
     remove_step = numbered[numbered.rindex("\n", 0, run_remove):run_remove]
-    assert "Only after that yes" in remove_step, "steps/close.md runs remove without waiting for the yes"
-    preview_step = numbered[numbered.index("close.py <task> preview"):numbered.index("\n4. ")]
+    assert "no stop of its own" in remove_step and "approved it" in remove_step, \
+        "steps/close.md does not run remove on the close stop's approval"
+    p_n, archive = numbered.index("task.py <task> close P-n` lines"), numbered.index("close.py <task> archive")
+    assert p_n < archive, "steps/close.md archives before closing the approved P-n"
+    preview_step = numbered[numbered.index("close.py <task> preview"):numbered.index("\n5. ")]
     assert "BRIEF-4" in preview_step and "follow-up" in preview_step, \
         "steps/close.md does not list the proposed follow-ups with the preview"
     assert "current state of the project" in preview_step and "task.py <task> close P-n" in preview_step, \
@@ -950,6 +1337,28 @@ def test_close_steps_write_before_remove():
                        ("reference/format.md", ("closed.md", "follow-ups.yaml", "manifest.yaml", "files.zip"))):
         text = open(os.path.join(SKILL_DIR, *doc.split("/")), encoding="utf-8").read()
         assert all(n in text for n in names), "%s leaves out one of %s" % (doc, names)
+
+
+def test_close_step_has_one_judge_stop():
+    steps = open(os.path.join(SKILL_DIR, "steps", "close.md"), encoding="utf-8").read()
+    numbered = [s for s in steps.split("\n") if s[:1].isdigit() and ". " in s[:4]]
+    judged = [i for i, s in enumerate(numbered) if "judge category `close`" in s]
+    assert len(judged) == 1 and steps.count("judge category `") == 1, "steps/close.md has more than one judge stop"
+    preview = next(i for i, s in enumerate(numbered) if "close.py <task> preview" in s)
+    archive = next(i for i, s in enumerate(numbered) if "close.py <task> archive" in s)
+    assert preview < judged[0] < archive, "the close stop does not sit between the preview and the archive"
+    stop = numbered[judged[0]]
+    for needed in ("**plan** stop", "globs", "follow-ups", "not carried on", "close.py <task> remove",
+                   "close.py <closed-folder> restore"):
+        assert needed in stop, "the close stop says nothing of %s" % needed
+
+
+def test_router_outbound_rule_names_the_close_removal():
+    router = open(os.path.join(SKILL_DIR, "SKILL.md"), encoding="utf-8").read()
+    rule = router.split("- **Outbound needs a yes.**", 1)[1].split("\n- ", 1)[0]
+    assert "removal of the task folder" in rule and "close stop" in rule and "`steps/close.md`" in rule
+    remove_row = next(line for line in router.splitlines() if "`close.py <task> remove`" in line)
+    assert "outbound" not in remove_row and "close stop" in remove_row
 
 
 def test_close_steps_preview_before_archive():
@@ -978,15 +1387,20 @@ def aha_sections():
 def test_aha_extension_adds_no_ground_rules():
     sections = aha_sections()
     assert not [h for h in sections if h.lower().startswith("ground rules")], "aha.md repeats the base Ground rules"
-    lines = [line for line in sections["Recognising"].splitlines() if line.strip()]
-    assert len(lines) == 1, "Recognising holds more than the ask on a miss: %s" % lines
-    assert "<PREFIX>" not in lines[0], "Recognising repeats the id shape of SKILL.md Extensions"
+    assert "Recognising" not in sections, "aha.md repeats the miss rule of SKILL.md Extensions"
 
 
 def test_aha_extension_sections_name_steps():
     steps = {f[:-3] for f in os.listdir(os.path.join(SKILL_DIR, "steps")) if f.endswith(".md")}
-    stray = [h for h in aha_sections() if h.split()[0].lower() not in steps and h != "Recognising"]
+    stray = [h for h in aha_sections() if h.split()[0].lower() not in steps]
     assert not stray, "aha.md sections that name no step: %s" % stray
+
+
+def test_aha_finish_conclusion_stays_with_the_owner():
+    finish = aha_sections()["finish"]
+    assert "**outbound**" in finish and "names no judge category" in finish and "in every mode" in finish
+    assert "judge category `" not in finish
+    assert "no PR link" in finish and "The PR link" not in finish
 
 
 def test_no_file_names_aha_comment():

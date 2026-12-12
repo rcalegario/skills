@@ -3,6 +3,9 @@
 
 Usage:
     python task.py [target] journal --type T --text TEXT [--refs D-01,V-02]
+    python task.py [target] judge --stop CATEGORY --target T (--answer TEXT | --answer-file PATH)
+    python task.py [target] answer JV-nnn (--agree | --disagree --why TEXT)
+    python task.py [target] autonomy [--stop CATEGORY (--mode shadow|auto | --model opus|sonnet|haiku)]
     python task.py [target] new decision SLUG --title T --question Q [--born-from D-01] [--requirement AC-1.1,AC-2.1] [--discuss-with me]
     python task.py [target] new validation SLUG --title T --how H --expected E [--where W] [--requirement AC-1.1,AC-2.1 | --decides D-01]
     python task.py [target] new pending --with WHO --action A [--refs D-01]
@@ -77,6 +80,9 @@ def cmd_new(root, a):
 # The edit each command makes before the load, the sync and the check.
 EDITS = {
     "journal": commands.cmd_journal,
+    "judge": commands.cmd_judge,
+    "answer": commands.cmd_answer,
+    "autonomy": commands.cmd_autonomy,
     "new": cmd_new,
     "decide": commands.cmd_decide,
     "supersede": commands.cmd_supersede,
@@ -110,6 +116,25 @@ def build_parser():
     j.add_argument("--type", required=True, choices=commands.JOURNAL_TYPES)
     j.add_argument("--text", required=True)
     j.add_argument("--refs")
+
+    jg = add("judge")
+    jg.add_argument("--stop", required=True, choices=commands.verdict.STOPS, help="the stop's category in the rubric")
+    jg.add_argument("--target", required=True, help="what the stop is about: a feature, a PR, the task")
+    reply = jg.add_mutually_exclusive_group(required=True)
+    reply.add_argument("--answer", help="the judge's reply; its last `judge:` block is recorded")
+    reply.add_argument("--answer-file", help="a file holding the judge's reply, so no shell reads its text")
+
+    an = add("answer")
+    an.add_argument("id", help="the JV-nnn the owner answered")
+    side = an.add_mutually_exclusive_group(required=True)
+    side.add_argument("--agree", action="store_true")
+    side.add_argument("--disagree", action="store_true")
+    an.add_argument("--why", help="the owner's reason for a disagreement, in one line")
+
+    au = add("autonomy")
+    au.add_argument("--stop", help="the category to change")
+    au.add_argument("--mode", help="shadow: the owner still answers; auto: the judge answers alone")
+    au.add_argument("--model", help="the model the judge runs on for this category")
 
     new = add("new", shared=()).add_subparsers(dest="kind")
     new.required = True

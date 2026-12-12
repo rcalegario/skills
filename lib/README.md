@@ -11,8 +11,8 @@ Generic helpers shared by the skills' scripts (today `task` and `flow`), so each
 | `yamledit.py` | line edits that keep comments and order: `read_lines`, `split_lines`, `block_end`, `set_key`, `set_top`, `set_child`, `put`, `render`, `scalar` (`Quoted` forces quotes), `item_blocks`, `item_lines`, `header_end`; `edit`, `write_lines` and `append_item` write only a change that `verify` confirms (`EditError` otherwise) |
 | `gitutil.py` | `git`, `head_sha`, `commit_exists`, `branch_exists`, `is_ancestor` (`merge-base --is-ancestor`) |
 | `fakegit.py` | for tests: `install(monkeypatch)` points `gitutil` at an in-memory git (`init`, `commit`, `branch`, `checkout`, `merge`, `delete_branch`) that answers the commands `gitutil` sends, without a process; `test_fakegit.py` runs the same histories on real git |
-| `ghutil.py` | `gh`, `pr_state` (MERGED, OPEN or CLOSED; `GhError` when gh cannot tell) |
-| `fakegh.py` | for tests: `install(monkeypatch)` points `ghutil` at an in-memory gh (`pr(url, state)`) that answers `pr view`, without a process |
+| `ghutil.py` | `gh`, `pr_merge` (a PR's state, MERGED, OPEN or CLOSED, and its base branch), `pr_activity` (its state, merge state, author, comments and reviews, and failing checks, in one call); `GhError` when gh cannot tell |
+| `fakegh.py` | for tests: `install(monkeypatch)` points `ghutil` at an in-memory gh (`pr(url, state, base="main")`, `activity(url, ...)`, `forget(url)`) that answers both `pr view` calls, without a process |
 | `graph.py` | `find_cycle` over `{node: [nodes]}` |
 | `text.py` | `distance`, the Levenshtein distance of two strings |
 

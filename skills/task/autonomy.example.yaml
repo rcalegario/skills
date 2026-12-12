@@ -1,0 +1,8 @@
+# Mode (shadow: the owner still answers; auto: the judge alone) and judge model per category.
+spec:          {mode: shadow, model: opus}
+build-ask:     {mode: shadow, model: opus}
+findings:      {mode: shadow, model: sonnet}
+manual-checks: {mode: shadow, model: sonnet}
+pr-open:       {mode: shadow, model: sonnet}
+feedback:      {mode: shadow, model: sonnet}
+close:         {mode: shadow, model: haiku}

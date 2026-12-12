@@ -17,6 +17,7 @@ from lib.yamlio import as_list  # noqa: E402
 
 task_brief = modules.load(os.path.join(HERE, "brief.py"), "task_brief")
 task_derive = modules.load(os.path.join(HERE, "derive.py"), "task_derive")
+flow_roadmap = modules.load(os.path.join(HERE, "..", "..", "flow", "scripts", "roadmap.py"), "flow_roadmap")
 
 # Steps whose next action is always the user's, whoever its blockers wait on (docs/step.md).
 ALWAYS_YOURS = ("consolidate", "plan", "build", "pr", "finish", "close")
@@ -67,6 +68,46 @@ def item_waits(task, ident, in_pending):
     item = next((i for i in task.active_items() if i.get("id") == ident), {})
     entries = [m for req in as_list(item.get("requirements")) for m in task.missing(req)]
     return bool(entries) and all(m["id"] is not None and waits(task, str(m["id"]), in_pending) for m in entries)
+
+
+def milestone_pr(task):
+    """(milestone id, feature folders) of the milestone PR due before the build goes on, or None.
+
+    Only a done milestone with a mergeable_alone, followed by a milestone not done, opens one; it carries
+    the done features of it and of every milestone before it that have no PR and whose repo takes PRs."""
+    data = task.model.load(task.path(".specs", "roadmap.yaml"), {}) or {}
+    if not isinstance(data, dict):
+        return None
+    links = flow_roadmap.links_of(task.features)
+    local = {str(r.get("name")) for r in task.repos() if r.get("merge") == "local"}
+    milestones = flow_roadmap.statuses(data, flow_roadmap.linked_statuses(links))
+    due = []
+    for i, (milestone, features, state) in enumerate(milestones):
+        if state != "done":
+            return None
+        for feature, _ in features:
+            for folder, _ in links.get(str(feature["id"]), []):
+                f = task.features[folder]
+                if not f.get("pr") and str(f.get("repo")) not in local:
+                    due.append(folder)
+        later = [s for _, _, s in milestones[i + 1:]]
+        if str(milestone.get("mergeable_alone") or "").strip() and any(s != "done" for s in later) and due:
+            return str(milestone.get("id")), due
+    return None
+
+
+def next_command(task, slug):
+    """The command that opens the next session: on a build step the feature it starts on, else the step."""
+    current = step(task)["step"]
+    if current != "build":
+        return "/task %s %s" % (slug, current)
+    links = flow_roadmap.links_of(task.features)
+    linked = flow_roadmap.linked_statuses(links)
+    started = [rid for rid in task.roadmap if linked.get(rid) not in (None, "done")]
+    started += [name for name, f in task.features.items() if f.get("roadmap") is None and f.get("status") != "done"]
+    data = task.model.load(task.path(".specs", "roadmap.yaml"), {}) or {}
+    ready = flow_roadmap.ready(data, links) if isinstance(data, dict) else []
+    return " ".join(["/task", slug] + (started + ready)[:1])
 
 
 def step(task):
@@ -128,6 +169,12 @@ def step(task):
             blocked.append("%s blocks %s" % (v, ", ".join(feats)))
     if spikes:
         return at("spike", spikes, "; ".join(blocked))
+
+    due = milestone_pr(task)
+    if due:
+        milestone, folders = due
+        prs = [blocker(name, "feature", "no-pr") for name in folders]
+        return at("pr", prs, "%s is done and has no PR: %s" % (milestone, ", ".join(b["id"] for b in prs)))
 
     linked = {str(f.get("roadmap")) for f in task.features.values() if f.get("roadmap") is not None}
     building = [blocker(name, "feature", f.get("status")) for name, f in task.features.items()

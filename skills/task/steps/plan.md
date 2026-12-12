@@ -1,20 +1,14 @@
 # plan and build
 
 1. Run `status.py --gate plan`. Open decisions block: go back to **decide**. Proposed decisions pass, and appear in BRIEF-4.
-2. Read `~/.claude/skills/flow/SKILL.md` (the router) and follow its `steps/roadmap.md` and `steps/spec.md` with the specs inside the task folder (`spec.md` and `feature.yaml` per feature): every `flow.py` call takes `--root <worktree> --specs <task>/.specs`.
-3. Milestones come from BRIEF-3 Path. A feature's `spec.md` cites the decisions and context it builds on (`see D-23`) instead of restating them. Create each feature with `flow.py new <id> --title T --size S|M|L --roadmap F1.1 --repo <repo> --decisions D-23,D-24 --validations V-01,V-08`, which writes its `feature.yaml` with a `repo:` (a name from the README's `repos:`) and a `story:` block naming the decisions it implements and the validations that prove it, shaped like:
-
-   ```yaml
-   repo: ponto-api
-   story:
-     decisions: [D-23, D-24]
-     validations: [V-01, V-08]
-   ```
+2. Read `~/.claude/skills/flow/SKILL.md` (the router) and follow its `steps/roadmap.md` here, and its `steps/spec.md` in each feature's own session, with the specs inside the task folder (`spec.md` and `feature.yaml` per feature): every `flow.py` call takes `--root <worktree> --specs <task>/.specs`.
+3. Milestones come from BRIEF-3 Path. A feature's `spec.md` cites the decisions and context it builds on, words first and the id in parentheses (`the CSV quoting rule (D-23)`), instead of restating them. Create each feature with `flow.py new <id> --title T --size S|M|L --roadmap F1.1 --repo <repo> --decisions D-23,D-24 --validations V-01,V-08`, which writes its `feature.yaml` with a `repo:` (a name from the README's `repos:`) and a `story:` block naming the decisions it implements and the validations that prove it.
 
    A roadmap feature whose decision waits on a spike names it in `decisions:` in `roadmap.yaml`, so the gate holds it before its spec exists. Its goal states the outcome; the path comes from the spike.
 
 4. Before the SPEC of each feature, run `status.py --gate spec --feature <id>`. A failure on a spike sends the task to **spike**; other features may be spec'd and built meanwhile.
 5. Validations that need a real environment (a VM, a clone, a sibling story) stay in `validations/` and are not `/flow` tasks.
+6. **End of the plan session.** After `flow.py roadmap --approve`, journal and commit, then print the command `status.py <task> --next` gives and tell the user to open a new session with it (`/clear`, then the command). End the session there, without starting the first feature's spec.
 
 Build each feature with `/flow` BUILD (`steps/build.md`), with the same `--root` and `--specs`, after `status.py --gate spec --feature <id>` passes. Run `task.py journal` for each feature that reaches `done`, and commit the task folder.
 

@@ -460,6 +460,95 @@ def test_roadmap_without_status_fails(task):
     assert any("M1: no roadmap status" in f for f in failures(task))
 
 
+# ------------------------------------------------------------ judge.yaml
+
+VERDICT = """\
+- id: JV-001
+  date: 2026-12-08
+  stop: spec
+  target: F1.1-template
+  mode: shadow
+  model: opus
+  verdict: pass
+  reason: "Follows D-01"
+  signals: []
+  notes: []
+  user_answer: null
+"""
+
+
+def test_a_valid_judge_yaml_passes(task):
+    write(task, "judge.yaml", VERDICT)
+    assert failures(task) == []
+
+
+@pytest.mark.parametrize("old, new, fault", [
+    ("stop: spec", "stop: review", "JV-001: stop review is not one of spec, build-ask"),
+    ("mode: shadow", "mode: maybe", "JV-001: mode maybe is not one of user, shadow, auto"),
+    ("verdict: pass", "verdict: ok", "JV-001: verdict ok is not one of pass, pass-with-notes, escalate"),
+    ("reason: \"Follows D-01\"", "reason: \"\"", "JV-001: reason must be a non-empty text"),
+    ("  date: 2026-12-08\n", "", "JV-001: needs a date"),
+    ("signals: []", "signals: [doubt]", "JV-001: signals must be empty unless the verdict is escalate"),
+    ("verdict: pass", "verdict: escalate", "JV-001: escalate names no signal"),
+    ("notes: []", "notes: [\"x\"]", "JV-001: pass has notes"),
+])
+def test_judge_yaml_entry_fails(task, old, new, fault):
+    write(task, "judge.yaml", VERDICT.replace(old, new))
+    assert any(f.startswith(fault) for f in failures(task)), failures(task)
+
+
+@pytest.mark.parametrize("old, new, fault", [
+    ("user_answer: null", "user_answer: yes", "JV-001: user_answer True is not one of None, agree, disagree"),
+    ("user_answer: null", "user_answer: maybe", "JV-001: user_answer maybe is not one of None, agree, disagree"),
+    ("user_answer: null", "user_answer: disagree", "JV-001: a disagreement needs its user_note"),
+    ("user_answer: null", "user_answer: disagree\n  user_note: \"\"", "JV-001: a disagreement needs its user_note"),
+    ("model: opus", "model: gpt", "JV-001: model gpt is not one of opus, sonnet, haiku"),
+    ("  model: opus\n", "", "JV-001: model None is not one of opus, sonnet, haiku"),
+])
+def test_judge_yaml_user_answer_fails(task, old, new, fault):
+    write(task, "judge.yaml", VERDICT.replace(old, new))
+    assert any(f.startswith(fault) for f in failures(task)), failures(task)
+    write(task, "judge.yaml", VERDICT.replace("user_answer: null", "user_answer: disagree\n  user_note: \"AC2\""))
+    assert failures(task) == []
+
+
+def test_judge_yaml_entry_fails_on_a_duplicated_id(task):
+    write(task, "judge.yaml", VERDICT + "\n" + VERDICT)
+    assert "judge.yaml: id JV-001 is duplicated" in failures(task)
+    write(task, "judge.yaml", "- verdict: pass\n")
+    assert "judge.yaml: every entry needs an 'id'" in failures(task)
+
+
+def test_jv_ids_are_defined_by_judge_yaml(task):
+    write(task, "judge.yaml", VERDICT.replace("Follows D-01", "Follows D-77 and JV-009"))
+    write(task, "journal.yaml", "- id: J-001\n  date: 2026-11-12\n  type: spec\n  text: approved by the judge (JV-001)\n"
+                                "  refs: [D-01, JV-001]\n")
+    assert failures(task) == []
+    write(task, "journal.yaml", "- id: J-001\n  date: 2026-11-12\n  type: spec\n  text: x\n  refs: [JV-002]\n")
+    assert failures(task) == ["journal.yaml: cites JV-002, which does not exist"]
+
+
+def test_judge_approval_needs_a_passing_spec_verdict(task):
+    judged = FEATURE.format(status="building").replace(
+        "story:", "roadmap: F1.1\napproved:\n  spec: 2026-12-08\n  tasks: 2026-12-08\n  by: {tasks: judge}\nstory:")
+    write(task, ".specs/features/F1.1-template/feature.yaml", judged)
+    fault = "F1.1-template: approved by the judge with no pass verdict on its spec in judge.yaml"
+    assert fault in failures(task)
+    passing = [VERDICT, VERDICT.replace("target: F1.1-template", "target: F1.1"),
+               VERDICT.replace("verdict: pass\n", "verdict: pass-with-notes\n").replace("notes: []", "notes: [x]")]
+    failing = [VERDICT.replace("stop: spec", "stop: findings"), VERDICT.replace("target: F1.1-template", "target: F1.2"),
+               VERDICT.replace("verdict: pass\n", "verdict: escalate\n").replace("signals: []", "signals: [doubt]")]
+    for entry in passing:
+        write(task, "judge.yaml", entry)
+        assert failures(task) == [], entry
+    for entry in failing:
+        write(task, "judge.yaml", entry)
+        assert fault in failures(task), entry
+    write(task, ".specs/features/F1.1-template/feature.yaml", judged.replace("roadmap: F1.1\n", ""))
+    write(task, "judge.yaml", VERDICT.replace("target: F1.1-template", "target: None"))
+    assert fault in failures(task)
+
+
 # ------------------------------------------------------------ collect, --json, missing
 
 def json_of(root, capsys):
@@ -1279,3 +1368,181 @@ def test_absent_or_null_list_field_and_single_id_fields_pass(task):
     t = loaded(task)
     assert not [f for f in t.failures if "must be a list" in f], t.failures
     assert t.req_status({"id": "AC-1.1", "decision": "D-01", "validations": ["V-01"]}) == "decided"
+
+
+# ---------------------------------------------------------------- next session
+
+ROAD_NEXT = """\
+vision: x
+milestones:
+  - id: M1
+    title: M
+    status: {m1}
+    outcome: o
+    features:
+      - id: F1.1
+        title: First
+        status: {f11}
+        goal: g
+        done_when: d
+        blocked_by: []
+      - id: F1.2
+        title: Second
+        status: {f12}
+        goal: g
+        done_when: d
+        blocked_by: [F1.1]
+  - id: M2
+    title: N
+    status: {m2}
+    outcome: o
+    features:
+      - id: F2.1
+        title: Third
+        status: {f21}
+        goal: g
+        done_when: d
+        blocked_by: [M1]
+"""
+
+
+@pytest.fixture
+def demo(tmp_path):
+    """A stamped task folder named like a real one, its slug `demo`."""
+    root = tmp_path / "skills" / "2026-12-08-1000-demo"
+    write(root, "acs.yaml", ACS)
+    write(root, "decisions/D-01-source.yaml", D01)
+    write(root, "validations/V-01-published.yaml", V01)
+    write(root, "journal.yaml", "[]\n")
+    write(root, "pending.yaml", "[]\n")
+    return root
+
+
+ROAD_M3 = """\
+  - id: M3
+    title: O
+    status: {m3}
+    outcome: o
+    features:
+      - id: F3.1
+        title: Fourth
+        status: {f31}
+        goal: g
+        done_when: d
+        blocked_by: [M2]
+"""
+
+
+def plan_features(root, f11="planned", f12="planned", f21="planned", stale=False, f31=None, mergeable=(),
+                  prs=(), repo=None, **unlinked):
+    """The roadmap with each feature's status, a feature.yaml for each one not planned, and the unlinked ones.
+    `f31` adds a third milestone, `mergeable` the milestones with a mergeable_alone, `prs` the roadmap ids
+    whose feature has a PR, `repo` the repo every feature names."""
+    for rid, st in (("F1.1", f11), ("F1.2", f12), ("F2.1", f21), ("F3.1", f31)):
+        if st not in (None, "planned"):
+            write(root, ".specs/features/%s-x/feature.yaml" % rid,
+                  "id: %s-x\ntitle: t\nsize: M\nstatus: %s\nroadmap: %s\n" % (rid, st, rid)
+                  + ("repo: %s\n" % repo if repo else "") + ("pr: https://example.org/pr/%s\n" % rid if rid in prs else ""))
+    for name, st in unlinked.items():
+        write(root, ".specs/features/%s/feature.yaml" % name, "id: %s\ntitle: t\nsize: S\nstatus: %s\n" % (name, st))
+    m1 = status.flow_roadmap.milestone_status([f11, f12])
+    road = ROAD_NEXT.format(
+        m1=m1, f11="planned" if stale else f11, f12=f12, m2=status.flow_roadmap.milestone_status([f21]), f21=f21)
+    if f31 is not None:
+        road += ROAD_M3.format(m3=status.flow_roadmap.milestone_status([f31]), f31=f31)
+    for mid in mergeable:
+        road = road.replace("  - id: %s\n" % mid, "  - id: %s\n    mergeable_alone: \"additive\"\n" % mid)
+    write(root, ".specs/roadmap.yaml", road)
+    stamp(root)
+    with open(root / "brief.md", "a", encoding="utf-8") as brief:
+        brief.write(current_requirements(root) + current_open_items(root))
+
+
+def next_of(root, capsys):
+    code = run(root, "--next")
+    return code, capsys.readouterr().out
+
+
+@pytest.mark.parametrize("statuses,unlinked,expected", [
+    ({"f11": "done", "f21": "building"}, {}, "/task demo F2.1"),
+    ({"f11": "done"}, {"F1.1-branch-review": "approved"}, "/task demo F1.1-branch-review"),
+    ({"f11": "done", "f21": "draft"}, {"F1.1-branch-review": "approved"}, "/task demo F2.1"),
+])
+def test_next_names_the_started_feature_first(demo, capsys, statuses, unlinked, expected):
+    plan_features(demo, **statuses, **unlinked)
+    assert next_of(demo, capsys) == (0, expected + "\n")
+
+
+def test_next_names_the_first_ready_feature(demo, capsys):
+    plan_features(demo, f11="done")
+    assert next_of(demo, capsys) == (0, "/task demo F1.2\n")
+    status.flow_roadmap.cmd_roadmap(str(demo / ".specs"))
+    assert "Ready to start: F1.2 Second\n" in capsys.readouterr().out
+    plan_features(demo, f11="done", f12="done")
+    assert next_of(demo, capsys) == (0, "/task demo F2.1\n")
+
+
+def test_next_names_the_step_when_not_building(demo, capsys):
+    assert next_of(demo, capsys) == (0, "/task demo consolidate\n")
+    plan_features(demo, f11="done", f12="done", f21="done")
+    assert next_of(demo, capsys) == (0, "/task demo review\n")
+
+
+@pytest.mark.parametrize("f11,expected", [("planned", "/task demo F1.1"), ("done", "/task demo F1.2")])
+def test_next_reads_a_roadmap_with_a_milestone_still_without_id(demo, capsys, f11, expected):
+    plan_features(demo, f11=f11)
+    road = demo / ".specs" / "roadmap.yaml"
+    road.write_text(road.read_text(encoding="utf-8").replace("  - id: M2\n", "  -\n"), encoding="utf-8")
+    assert next_of(demo, capsys) == (0, expected + "\n")
+
+
+def test_next_prints_failures_and_no_command(demo, capsys):
+    plan_features(demo, f11="building", stale=True)
+    code, out = next_of(demo, capsys)
+    assert code == 1
+    assert out.startswith("# Failures\n") and "F1.1: roadmap status is planned but" in out
+    assert "/task" not in out
+
+
+# ---------------------------------------------------------------- milestone PR
+
+LOCAL = "---\nid: demo\nrepos:\n  - name: skills\n    branch: feat/demo\n    worktree: repos/skills\n    merge: local\n---\n\n# demo\n"
+
+
+@pytest.mark.parametrize("f21", ["planned", "building"])
+def test_step_pr_when_a_mergeable_milestone_ends(demo, f21):
+    plan_features(demo, f11="done", f12="done", f21=f21, mergeable=("M1",))
+    assert step_of(demo) == {"step": "pr", "reason": "M1 is done and has no PR: F1.1-x, F1.2-x"}
+    assert blockers_of(demo) == [("F1.1-x", "feature", "no-pr"), ("F1.2-x", "feature", "no-pr")]
+    plan_features(demo, f11="done", f12="done", f21=f21, mergeable=("M1",), prs=("F1.1", "F1.2"))
+    assert step_of(demo)["step"] == "build"
+
+
+def test_step_a_milestone_without_mergeable_alone_rides_with_the_next(demo):
+    plan_features(demo, f11="done", f12="done", f31="planned")
+    assert step_of(demo)["step"] == "build"
+    plan_features(demo, f11="done", f12="done", f21="done", f31="planned", mergeable=("M2",))
+    assert step_of(demo) == {"step": "pr", "reason": "M2 is done and has no PR: F1.1-x, F1.2-x, F2.1-x"}
+
+
+def test_step_skips_the_milestone_pr_of_a_local_merge_repo(demo):
+    write(demo, "README.md", LOCAL)
+    plan_features(demo, f11="done", f12="done", mergeable=("M1",), repo="skills")
+    assert step_of(demo)["step"] == "build"
+    write(demo, "README.md", LOCAL.replace("    merge: local\n", ""))
+    plan_features(demo, f11="done", f12="done", mergeable=("M1",), repo="skills")
+    assert step_of(demo)["step"] == "pr"
+
+
+def test_step_final_pr_lists_only_features_without_a_pr(demo):
+    plan_features(demo, f11="done", f12="done", f21="done", mergeable=("M1",), prs=("F1.1", "F1.2"))
+    assert step_of(demo)["step"] == "review"
+    write(demo, "acs.yaml", ACS.replace('  text: "The build produces a template."\n',
+                                        '  text: "The build produces a template."\n  pr_note: "later"\n'))
+    plan_features(demo, f11="done", f12="done", f21="done", mergeable=("M1",), prs=("F1.1", "F1.2"))
+    assert step_of(demo) == {"step": "pr", "reason": "F2.1-x has no PR"}
+
+
+def test_next_names_pr_at_a_milestone_pr(demo, capsys):
+    plan_features(demo, f11="done", f12="done", mergeable=("M1",))
+    assert next_of(demo, capsys) == (0, "/task demo pr\n")
