@@ -22,6 +22,13 @@ Steps for a fresh clone or a new machine. Each one can run again on a machine al
    for f in ~/Projects/skills/skills/*/agents/*.md; do ln -sfn "$f" ~/.claude/agents/; done
    ```
 
+   Then link the output styles (run it again after adding a file to `output-styles/`), restart Claude Code, and pick one with `/output-style <name>`:
+
+   ```sh
+   mkdir -p ~/.claude/output-styles
+   for f in ~/Projects/skills/output-styles/*.md; do ln -sfn "$f" ~/.claude/output-styles/; done
+   ```
+
 3. Create the personal settings of `task` and `idea-triage` (gitignored; edit `home` if your home repo is elsewhere):
 
    ```sh
@@ -57,7 +64,7 @@ Steps for a fresh clone or a new machine. Each one can run again on a machine al
    }
    ```
 
-   Without `retro-report`, keep only `python3 ~/.claude/skills/session-log/scripts/sessions.py extract --hook`. The triage needs the `triage` block of `retro-report`'s `config.yaml` (step 4 copies it from `config.example.yaml`; add it to a config copied before).
+   Without `retro-report`, keep only `python3 ~/.claude/skills/session-log/scripts/sessions.py extract --hook`. The triage needs the `triage` block of `retro-report`'s `config.yaml` (step 4 copies it from `config.example.yaml`; add it to a config copied before). It records `worth` or `skip`, with the rules that fired, in `<retros>/triage/<YYYY-MM-DD>-triage.yaml`: `skip` for a retro session (it started with `/retro-report`) or one below `triage.min_calls`, `worth` when any rule in `triage.limits` reaches its limit; only sessions of the configured `projects` are judged.
 
    Keep any `SessionEnd` hooks already there, as other entries of the list.
 
