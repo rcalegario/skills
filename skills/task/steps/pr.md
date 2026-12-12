@@ -2,7 +2,7 @@
 
 The step reaches `pr` in two cases. A **milestone PR**: a milestone with `mergeable_alone` in `roadmap.yaml` ended while a later milestone is still being built (reason `<milestone> is done and has no PR: <features>`). The **final PR**: after `review`, for every feature still without one. The features a PR delivers are the Step's `no-pr` blockers, one PR per repo.
 
-1. Collect the material: `status.py --pr-notes`, BRIEF-3 Path, the repo's PR template (`.github/pull_request_template.md` or the one its docs name; fallback `<skill-dir>/fallback/pull_request_template.md`) and its title and branch rules (fallback `<skill-dir>/fallback/contributing.md`).
+1. Collect the material: `status.py --pr-notes`, `roadmap.yaml` (its `vision`, and the outcome and features of each milestone the PR delivers; without a roadmap, the README's Problem), the repo's PR template (`.github/pull_request_template.md` or the one its docs name; fallback `<skill-dir>/fallback/pull_request_template.md`) and its title and branch rules (fallback `<skill-dir>/fallback/contributing.md`).
 2. **Head and base.**
    - Head: a milestone PR pushes the worktree's `HEAD` to a branch of its own, `git push origin HEAD:refs/heads/<branch>-<milestone id in lower case>` (`feat/x-m1`). The final PR pushes the task branch.
    - Base: the PR base the repo documents, when it documents one. Else the head of the latest earlier milestone PR of the same repo, while that PR is open (`gh pr view <url> --json state,headRefName`). Else, when that PR is merged or closed, or there is none, the repo's target.

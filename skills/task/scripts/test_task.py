@@ -1446,7 +1446,7 @@ def test_close_steps_write_before_remove():
     assert "no stop of its own" in remove_step and "approved it" in remove_step, \
         "steps/close.md does not run remove on the close stop's approval"
     preview_step = numbered[numbered.index("close.py <task> preview"):numbered.index("\n5. ")]
-    assert "BRIEF-4" in preview_step and "follow-up" in preview_step, \
+    assert "BRIEF" not in preview_step and "follow-up" in preview_step, \
         "steps/close.md does not list the proposed follow-ups with the preview"
     assert "current state of the project" in preview_step and "task.py <task> close FU-n" in preview_step, \
         "steps/close.md does not check the open items against the project before carrying them on"
@@ -1455,6 +1455,49 @@ def test_close_steps_write_before_remove():
                        ("reference/format.md", ("closed.md", "follow-ups.yaml", "manifest.yaml", "files.zip"))):
         text = open(os.path.join(SKILL_DIR, *doc.split("/")), encoding="utf-8").read()
         assert all(n in text for n in names), "%s leaves out one of %s" % (doc, names)
+
+
+def step_text(name, skill="task"):
+    """The text of steps/<name>.md of this skill, or of its sibling `skill`."""
+    path = os.path.join(os.path.dirname(SKILL_DIR), skill, "steps", "%s.md" % name)
+    return open(path, encoding="utf-8").read()
+
+
+def numbered_step(text, number):
+    """The numbered step `number` of a step text, up to the next one."""
+    return re.split(r"^%d\. " % (number + 1), re.split(r"^%d\. " % number, text, maxsplit=1, flags=re.M)[1],
+                    maxsplit=1, flags=re.M)[0]
+
+
+def test_review_step_takes_the_goal_from_the_roadmap():
+    review = step_text("review")
+    goal = numbered_step(review, 3)
+    assert "`--goal`" in goal and "`vision`" in goal and "`roadmap.yaml`" in goal and "one sentence" in goal
+    branch = numbered_step(review, 4)
+    assert "`--goal`" in branch and "goal sentence of step 3" in branch
+    given = next(line for line in step_text("close", "flow").splitlines() if "The goal sentence is" in line)
+    assert "`task` review gives the roadmap's `vision`" in given
+
+
+def test_review_and_pr_steps_fall_back_to_the_readme():
+    for text in (numbered_step(step_text("review"), 3), numbered_step(step_text("pr"), 1)):
+        assert "without a roadmap, the README's Problem" in text
+
+
+def test_pr_step_collects_the_roadmap_and_the_notes():
+    material = numbered_step(step_text("pr"), 1)
+    for needed in ("`status.py --pr-notes`", "`roadmap.yaml`", "PR template", "title and branch rules"):
+        assert needed in material, needed
+
+
+def test_close_step_reads_the_sources():
+    steps = step_text("close")
+    preview, fill = numbered_step(steps, 4), numbered_step(steps, 8)
+    assert "an improvement found in the work that has no `FU-n` yet" in preview
+    summary = fill.split("Summary says", 1)[1].split("Lessons says", 1)[0]
+    for source in ("README", "`acs.yaml`", "timeline"):
+        assert source in summary, source
+    assert "brief" not in steps.lower()
 
 
 def test_close_step_has_one_judge_stop():
