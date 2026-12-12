@@ -19,7 +19,7 @@ Feedback words are `PR_WORDS` (comments, Copilot, CI, rebase, conflicts), or `GE
 
 The word lists are the regular expressions at the top of `route.py`, in Portuguese and English. Continue words come before the question cue, so "onde paramos?" continues.
 
-`ids_in` reads the ids in the text and writes them as the task does (`p2` is `P-2`, `f2.1` is `F2.1`); an id counts only when `status.py --find` finds it. The first one sets the `Focus: <kind> <ID>` line when the target set no focus (`KINDS` maps the prefix to the kind), so a question naming an item keeps the item in view without becoming work on it.
+`ids_in` reads the ids in the text and writes them as the task does (`p2` is `P-2`, `fu2` is `FU-2`, `f2.1` is `F2.1`); an id counts only when `status.py --find` finds it. The first one sets the `Focus: <kind> <ID>` line when the target set no focus (`KINDS` maps the prefix to the kind), so a question naming an item keeps the item in view without becoming work on it.
 
 The line is `Route: <route> - <why> · <next>`, after the Step, Task and Focus lines; `--json` adds `route: {route, why, read}`, `read` being `null` when the next move is the table.
 

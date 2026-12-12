@@ -88,6 +88,17 @@ def test_known_id_sets_focus(task, capsys, text, focus):
     assert out[1].startswith("Task: ") and out[2] == focus and out[3].startswith("Route: ")
 
 
+@pytest.mark.parametrize("text, route", [
+    ("FU-1", "Route: item FU-1 - "),
+    ("fu1 ainda vale?", "Route: question - "),
+])
+def test_follow_up_id_sets_the_focus(task, capsys, text, route):
+    follow_up = "- id: FU-1\n  text: Split it\n  refs: []\n  status: open\n  closed: null\n"
+    (task / "follow-ups.yaml").write_text(follow_up, encoding="utf-8")
+    _, out = run(capsys, task, "--text", text)
+    assert out[2] == "Focus: follow-up FU-1" and out[3].startswith(route)
+
+
 def test_target_focus_wins_over_text(task, capsys):
     _, out = run(capsys, task / "decisions" / "D-01-source.yaml", "--text", "D-02")
     assert "Focus: decision D-01" in out and "Focus: decision D-02" not in out

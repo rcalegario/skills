@@ -20,6 +20,7 @@ FILES = {
     "validations/V-01-seen.yaml": "id: V-01\ntitle: S\nstatus: pending\nhow: look\n",
     "journal.yaml": "- id: J-001\n  date: 2026-11-20\n  type: note\n  text: see NOW-1 and D-01\n  refs: [D-01]\n",
     "pending.yaml": "- id: P-1\n  status: open\n  with: [me]\n  action: ask about D-02\n  refs: [D-02]\n",
+    "follow-ups.yaml": "[]\n",
     "context/now.md": "---\ncode: NOW\ntitle: Now\nread_on: 2026-11-20\n---\n\n# Now\r\n\r\n## NOW-1 Fact\r\n",
     "brief.md": ("---\ncode: BRIEF\ndate: 2026-11-20\nsources:\n  context: \"x\"\n  acs: \"y\"\n  decisions: \"z\"\n---\n\n"
                  "## BRIEF-2 Target\n\nD-01 and NOW-1\n\n## BRIEF-4 Open items\n"),

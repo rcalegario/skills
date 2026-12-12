@@ -58,6 +58,7 @@ def test_task_folder_prints_no_task_line(home, capsys, monkeypatch):
     ("decisions/D-01-source.yaml", "decision D-01"),
     ("validations/V-01-seen.yaml", "validation V-01"),
     ("pending.yaml", "pending"),
+    ("follow-ups.yaml", "follow-ups"),
     ("context/now.md", "file context/now.md"),
 ])
 def test_path_inside_task_sets_focus(home, capsys, rel, focus):

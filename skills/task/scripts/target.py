@@ -173,6 +173,8 @@ def focus(rel: str) -> Optional[Focus]:
         return Focus("roadmap", None)
     if parts == ["pending.yaml"]:
         return Focus("pending", None)
+    if parts == ["follow-ups.yaml"]:
+        return Focus("follow-ups", None)
     if parts[0] == "repos" and len(parts) > 1:
         return Focus("repo", parts[1])
     if parts[0] in ITEM_FILES and len(parts) > 1:
