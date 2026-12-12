@@ -10,7 +10,7 @@ argument-hint: ficha [repo] | triage [idea]
 
 Free-text values (a ficha's `question`, `features`, `notes`; a triage record's text) are in Portuguese; `entities` are English nouns (`account`, `transaction`); ids and enum values stay as the schema has them.
 
-The **central** is the shared monorepo where new ideas enter as modules (a ficha's `shape: route`); a project of its own is `standalone`. The central does not exist yet: every existing project is `standalone`, and work on a `route` idea waits for the central to be created.
+The **central** is the shared monorepo where new ideas enter as modules (a ficha's `shape: route`); a project of its own is `standalone`. A module's ficha lives in the central at `modules/<id>/project.yaml`, with `shape: route` and the module folder as its `id`; `catalog.py` reads it with the root fichas, and an id may appear in only one ficha.
 
 The rules here and in the mode files are the current ones; `<home>/docs/estrutura-projetos.md` records the conversation they started from.
 
