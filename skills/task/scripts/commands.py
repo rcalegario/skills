@@ -317,7 +317,9 @@ def set_validation(path, state, evidence, attachments):
 
 def cmd_close(root, a):
     """Close item `a.id` in the file its prefix names (ITEM_FILE): status and closed date (and link)."""
-    name = ITEM_FILE.get(a.id.split("-")[0], ITEM_FILE["P"])
+    name = ITEM_FILE.get(a.id.split("-")[0])
+    if not name:
+        raise Refusal("%s is neither a P-n nor an FU-n" % a.id)
     path = os.path.join(root, name)
     lines = ye.read_lines(path) if os.path.isfile(path) else []
     blocks = ye.item_blocks(lines, "id", a.id)

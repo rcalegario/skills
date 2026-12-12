@@ -30,7 +30,7 @@ DECISION_STATUSES = ("open", "proposed", "decided", "superseded", "dropped")
 INACTIVE = task_derive.INACTIVE
 OPTION_STATUSES = ("chosen", "recommended", "alternative", "dropped")
 VALIDATION_STATUSES = ("pending", "passed", "failed", "dropped")
-PENDING_STATUSES = ("open", "done", "dropped")  # of a pending item and of a follow-up
+CLOSABLE_STATUSES = ("open", "done", "dropped")
 ORDER = task_derive.ORDER
 ITEM_STATUSES = ORDER + ["dropped"]
 
@@ -198,8 +198,8 @@ def closable(task, entries, name):
             continue
         if ids.count(e["id"]) > 1:
             task.fail("%s: id %s is duplicated" % (name, e["id"]))
-        if e.get("status") not in PENDING_STATUSES:
-            task.fail("%s: status must be one of %s" % (e["id"], ", ".join(PENDING_STATUSES)))
+        if e.get("status") not in CLOSABLE_STATUSES:
+            task.fail("%s: status must be one of %s" % (e["id"], ", ".join(CLOSABLE_STATUSES)))
         if e.get("status") in ("done", "dropped") and not e.get("closed"):
             task.fail("%s: status %s needs 'closed'" % (e["id"], e.get("status")))
         yield e

@@ -270,7 +270,6 @@ def restore_sha(record_path: str) -> Optional[str]:
 
 
 ITEM_FILES = tuple(commands.ITEM_FILE.values())
-ITEM_ID_RE = re.compile(r"(?:P|FU)-\d+")
 
 
 def item_line(item: dict) -> str:
@@ -324,8 +323,6 @@ def closed_match(home: str, task: str) -> str:
 def close_item(home: str, task: str, ident: str, status: str) -> list[str]:
     """Write `status` and today's date on item `ident` in the closed task's pending.yaml (P-n) or
     follow-ups.yaml (FU-n), with the edit task.py close uses. Raises Refused."""
-    if not ITEM_ID_RE.fullmatch(ident):
-        raise Refused([f"{ident} is neither a P-n nor an FU-n"])
     closed = closed_match(home, task)
     try:
         args = argparse.Namespace(id=ident, status=status, link=None)

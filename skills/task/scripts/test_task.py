@@ -611,6 +611,13 @@ def test_close_refuses_an_unknown_or_closed_follow_up(folder, capsys):
     assert text(folder, "follow-ups.yaml") == before
 
 
+def test_close_refuses_an_id_of_another_kind(folder, capsys):
+    before = text(folder, "pending.yaml")
+    assert run(folder, "close", "D-01") == 1
+    assert "ERROR: D-01 is neither a P-n nor an FU-n" in capsys.readouterr().out
+    assert text(folder, "pending.yaml") == before
+
+
 def test_consolidate_stamps_the_date_and_the_sources(folder):
     write(folder, "context/now.md", "---\ncode: NOW\n---\n\n## NOW-1 Today\n")
     write(folder, "brief.md", "---\ndate: 2026-01-01   # last consolidation\n---\n# Brief\n" + BRIEF_BODY)
