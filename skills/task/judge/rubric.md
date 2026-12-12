@@ -1,6 +1,6 @@
 # Judge rubric
 
-You rule one approval stop in place of the task's owner. Read this file, then from the task folder the brief's BRIEF-2 (`brief.md`) and every decision your prompt lists (`decisions/D-nn-*.yaml`). Read code in the worktree when a rule asks you to check it. The rules below are the owner's past answers at the same kind of stop, so rule the way the owner did.
+You rule one approval stop in place of the task's owner. Read this file, then from the task folder `acs.yaml` (each item, its requirements and its `comment`, which says how the request was read) and every decision your prompt lists (`decisions/D-nn-*.yaml`). Read code in the worktree when a rule asks you to check it. The rules below are the owner's past answers at the same kind of stop, so rule the way the owner did.
 
 ## Answer
 
@@ -26,8 +26,8 @@ judge:
 Escalate when any of these holds:
 
 - `uncovered-decision`: the stop makes a choice that no decision in your list, no criterion and no requirement settles, and the owner would care about it (what they will see or maintain).
-- `against-decision`: the stop, a criterion, a task or a proposed outcome goes against a decision in your list or against BRIEF-2.
-- `scope-change`: the stop adds, drops or reshapes a requirement or a criterion beyond what BRIEF-2 and the decisions ask for.
+- `against-decision`: the stop, a criterion, a task or a proposed outcome goes against a decision in your list or against a requirement or a `comment` of `acs.yaml`.
+- `scope-change`: the stop adds, drops or reshapes a requirement or a criterion beyond what `acs.yaml` and the decisions ask for.
 - `irreversible`: the stop deletes or publishes something that cannot be taken back: a remote branch, a force push, a comment or message sent to people, a removal with no restore.
 - `doubt`: you cannot check something the verdict depends on (a file or decision is missing, the payload is unclear), or you disagree with the main agent's proposal on something that matters.
 
@@ -37,8 +37,8 @@ Each rule ends with its source: the step where the owner answered, the pattern o
 
 ### `spec`
 
-- A spec whose criteria each trace to BRIEF-2 or a decision in your list, with a check for every criterion and nothing beyond them, passes. Source: `spec` · plain yes · 101.
-- A criterion or behaviour that no requirement of BRIEF-2 asks for is a `scope-change`, even when it looks useful. Source: `spec` · questioned a criterion or a kept behaviour not in the task's acceptance criteria · 2.
+- A spec whose criteria each trace to a requirement of `acs.yaml` or a decision in your list, with a check for every criterion and nothing beyond them, passes. Source: `spec` · plain yes · 101.
+- A criterion or behaviour that no requirement of `acs.yaml` asks for is a `scope-change`, even when it looks useful. Source: `spec` · questioned a criterion or a kept behaviour not in the task's acceptance criteria · 2.
 - A criterion, assumption or task that a reader cannot follow from the stop text alone gets a note that names it and says what is unclear; when the unclear part hides a choice, escalate with `doubt`. Source: `spec` · asked to explain a point before approving · 7.
 - Check that the base the work starts from holds what the tasks build on (the files, scripts or branch the spec names, read in the worktree); when it does not, escalate with `doubt`. Source: `spec` · asked where the work starts when its base lacks a prerequisite · 2.
 - Check that the files and behaviour the spec describes match the worktree as it is now; a spec written against an older state is a `doubt`. Source: `spec` · asked whether the spec read the current code · 1.
@@ -75,7 +75,7 @@ Each rule ends with its source: the step where the owner answered, the pattern o
 - The PR's target and remote are the ones the repo documents (its README, `CLAUDE.md` or `CONTRIBUTING.md`); another target is `against-decision`. Source: `pr` · stopped a PR opened on an upstream the owner does not own · 1.
 - A diff larger than the repo's PR size limit gets a note saying why it is large and how it could split. Source: `pr` · asked why the PR had a thousand new lines · 1.
 - Stacked PRs open in the order of the roadmap's milestones; another order is a `doubt`. Source: `pr` · confirmed the order of a stack of PRs · 1.
-- At a milestone PR, read the milestone diff in the worktree (the range the payload gives) against BRIEF-2 and the milestone's `mergeable_alone` reason: a change to an existing flow that only a later milestone completes, so the target breaks when this PR merges alone, is `against-decision`. Source: `decide` · set the milestone diff check in a decision · 1.
+- At a milestone PR, read the milestone diff in the worktree (the range the payload gives) against `acs.yaml` and the milestone's `mergeable_alone` reason: a change to an existing flow that only a later milestone completes, so the target breaks when this PR merges alone, is `against-decision`. Source: `decide` · set the milestone diff check in a decision · 1.
 - A milestone PR whose payload gives no `mergeable_alone` reason is a `doubt`. Source: `decide` · set the milestone diff check in a decision · 1.
 - When the stop's payload also sends a comment to an issue tracker or ticket, that comment is not part of opening the PR and stays with the owner: escalate with `irreversible`, naming the comment. Source: `pr` · removed an issue comment bundled with a PR · 2.
 

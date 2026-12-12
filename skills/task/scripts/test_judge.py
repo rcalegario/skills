@@ -37,6 +37,20 @@ def test_judge_agent_is_a_read_only_goldfish() -> None:
     assert front["omitClaudeMd"] is True, "the judge must start without any CLAUDE.md"
 
 
+def test_rubric_reads_the_requirements_and_decisions() -> None:
+    rubric = read("judge", "rubric.md")
+    intro = rubric.split("\n## ", 1)[0]
+    assert "`acs.yaml`" in intro and "`comment`" in intro and "requirements" in intro
+    assert "every decision your prompt lists" in intro
+    signals = {m[0]: m[1] for m in re.findall(r"^- `([\w-]+)`: (.*)$", rubric, re.M)}
+    assert all("`acs.yaml`" in signals[s] for s in ("against-decision", "scope-change"))
+    spec = rules_by_category()["spec"]
+    assert "`acs.yaml`" in next(r for r in spec if "criteria each trace to" in r)
+    assert "`acs.yaml`" in next(r for r in spec if "`scope-change`" in r)
+    assert "`acs.yaml`" in next(r for r in rules_by_category()["pr-open"] if "milestone diff" in r)
+    assert "brief" not in rubric.lower()
+
+
 def test_every_rubric_rule_cites_its_source() -> None:
     rules = rules_by_category()
     assert rules, "the rubric has no category under Rules"
