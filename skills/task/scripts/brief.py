@@ -147,10 +147,14 @@ def heading_re(section):
     return r"^## %s\b" % re.escape(section)
 
 
+def line_ending(text):
+    return "\r\n" if "\r\n" in text else "\n"
+
+
 def write_block(text, name, section, body):
     """text with block `name` holding body: rewritten between its markers, or inserted under its section heading,
     one of which write_blocks made sure of. Every byte outside the markers stays; the block takes the text's line endings."""
-    nl = "\r\n" if "\r\n" in text else "\n"
+    nl = line_ending(text)
     block = nl.join([block_start(name)] + body.split("\n") + [BLOCK_END])
     marked = block_span(text, name)
     if marked:

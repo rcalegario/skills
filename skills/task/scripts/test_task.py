@@ -793,6 +793,7 @@ def test_consolidate_stamps_and_writes_both_blocks(folder, nl):
     want = want.replace("## BRIEF-4 Open items\n\n", "## BRIEF-4 Open items\n\n<!-- task:generated open-items -->\n"
                         "None: no decision is open or proposed and no pending item is open.\n<!-- /task:generated -->\n\n")
     assert body_of(raw(folder)) == body_of(want).replace("\n", nl)
+    assert raw(folder).count("\n") == raw(folder).count(nl)  # the stamped header too
     head = yaml.safe_load(raw(folder).split("---")[1])
     assert str(head["date"]) == TODAY and head["sources"] == status.sources_digest(str(folder))
     before = raw(folder)

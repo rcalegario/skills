@@ -491,7 +491,7 @@ def cmd_consolidate(root, a, task, sources_digest):
     if not os.path.isfile(path):
         raise Refusal("brief.md does not exist yet: write it from templates/brief.md first")
     raw = task.model.raw(path)
-    nl = "\r\n" if "\r\n" in raw else "\n"
+    nl = brief.line_ending(raw)
     lines = raw.splitlines(True)
     close = ye.header_end(lines)
     if close is None:

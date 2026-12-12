@@ -48,7 +48,7 @@ from lib import yamlio  # noqa: E402
 
 # Loaded by file path, never through sys.path (see the skill's CLAUDE.md).
 commands = modules.load(os.path.join(HERE, "commands.py"), "task_commands")  # each command's edit
-task_sync = modules.load(os.path.join(HERE, "sync.py"), "task_sync")  # acs, brief and roadmap from one load
+task_sync = modules.load(os.path.join(HERE, "sync.py"), "task_sync")  # acs and roadmap from one load
 record = modules.load(os.path.join(HERE, "record.py"), "task_record")  # --note and --commit
 target = modules.load(os.path.join(HERE, "target.py"), "task_target")  # the task a target names
 
