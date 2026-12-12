@@ -85,6 +85,16 @@ def test_check_rechecks_merge_live(tmp_path, monkeypatch, capsys):
         "OPEN: app: feat/x is gone and %s is not in main" % sha]
 
 
+def test_check_names_a_clone_that_is_gone(tmp_path, monkeypatch, capsys):
+    root, _ = closable(tmp_path, monkeypatch)
+    shutil.rmtree(tmp_path / "o-app")
+    capsys.readouterr()
+    assert check(root) == 1
+    assert open_lines(capsys.readouterr().out) == [
+        "OPEN: app: clone %s is gone, so its merge cannot be checked; "
+        "clone it again, or abandon the task if the project ended" % (tmp_path / "o-app")]
+
+
 def test_check_open_decision(tmp_path, monkeypatch, capsys):
     root, _ = closable(tmp_path, monkeypatch)
     for state in ("open", "proposed"):

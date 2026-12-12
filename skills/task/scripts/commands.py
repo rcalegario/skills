@@ -400,6 +400,9 @@ def unmerged(repo, features):
     if not origin or not branch:
         return ["%s: needs origin and branch in the README to check a local merge" % name]
     origin = os.path.expanduser(str(origin))
+    if not os.path.isdir(origin):
+        return ["%s: clone %s is gone, so its merge cannot be checked; "
+                "clone it again, or abandon the task if the project ended" % (name, origin)]
     if gitutil.branch_exists(origin, str(branch)):
         if gitutil.is_ancestor(origin, str(branch), target):
             return []
