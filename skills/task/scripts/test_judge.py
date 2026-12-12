@@ -139,6 +139,13 @@ def test_feedback_rubric_passes_push_and_replies() -> None:
                for r in rules)
 
 
+def test_rubric_proposes_a_follow_up_for_an_improvement() -> None:
+    for category in ("spec", "build-ask"):
+        rules = [r for r in rules_by_category()[category] if r.lower().lstrip("- ").startswith("an improvement")]
+        assert len(rules) == 1, category
+        assert "proposing a follow-up" in rules[0] and "pending item" not in rules[0], category
+
+
 def test_close_rubric_passes_the_folder_removal() -> None:
     rules = rules_by_category()["close"]
     assert any("removal of the task folder" in r and "not `irreversible`" in r and "restore" in r for r in rules)

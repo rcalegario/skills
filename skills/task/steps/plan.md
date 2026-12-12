@@ -12,6 +12,8 @@
 
 Build each feature with `/flow` BUILD (`steps/build.md`), with the same `--root` and `--specs`, after `status.py --gate spec --feature <id>` passes. Run `task.py journal` for each feature that reaches `done`, and commit the task folder.
 
+An improvement that comes up in the build and is out of the task's scope does not go to the feature's `deferred`: propose a follow-up for it and, on a yes, record it with `task.py new follow-up`.
+
 ## Where to open Claude for the build
 
 - **In the home**, naming the task (`/task <slug>`): for decide, consolidate, plan and review, or to see every task.

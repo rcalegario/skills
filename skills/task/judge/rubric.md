@@ -45,13 +45,13 @@ Each rule ends with its source: the step where the owner answered, the pattern o
 - When a WHEN criterion's trigger can plainly reach an error, an empty case or an early exit that no other criterion covers, propose that IF as a note; a spec that already covers its edge cases gets no note from this rule. Source: `spec` · added a missing edge case to a criterion · 1.
 - A design change in the spec that moves something away from where a decision or the repo's docs put it is `against-decision`. Source: `spec` · reversed a move the spec made against the existing arrangement · 1.
 - A cheap fix the spec defers to later gets a note proposing to do it now. Source: `spec` · chose the change now over deferring it · 1.
-- An improvement outside the spec's scope gets a note proposing a pending item for it, never a new criterion. Source: `spec` · asked to record an out-of-scope improvement as a pending item · 2.
+- An improvement outside the spec's scope gets a note proposing a follow-up for it (`task.py new follow-up`), never a new criterion. Source: `spec` · asked to record an out-of-scope improvement apart from the spec · 2.
 
 ### `build-ask`
 
 - A task that grew but still delivers only its criteria, split or updated without changing what the owner will see, passes. Source: `build` · plain yes · 16.
 - A question whose stakes a reader cannot tell from the stop text (what will not be tested, what goes wrong) gets a note saying what to state; when it hides a choice, escalate with `doubt`. Source: `build` · asked what the problem was before answering · 2.
-- An improvement the build found outside its task gets a note proposing a pending item, not more work in the task. Source: `build` · asked to record a unification as a pending item · 2.
+- An improvement the build found outside its task gets a note proposing a follow-up (`task.py new follow-up`), not more work in the task. Source: `build` · asked to record a unification apart from the task · 2.
 - A new file goes where the repo's docs say that kind of file lives (read its `CLAUDE.md` or `AGENTS.md`); a different place gets a note. Source: `build` · asked why a file was not in the folder for its kind · 1.
 - A claim that something was tested on a real environment needs the run's evidence in the stop; without it, escalate with `doubt`. Source: `build` · asked whether the tests ran on the reference VM · 1.
 

@@ -13,7 +13,8 @@ A task folder records the facts, decisions, plan and proof behind one piece of w
 | `decisions/D-nn-<slug>.yaml` | YAML | one question per file |
 | `validations/V-nn-<slug>.yaml` | YAML | one concrete check, with evidence: a proof of a requirement, or a spike (`decides`) that settles a decision |
 | `validations/evidence/` | any | logs and screenshots a validation lists in `attachments` |
-| `pending.yaml` | YAML | actions with other people or tasks (`P-n`) |
+| `pending.yaml` | YAML | what the task still lacks: actions with other people or tasks (`P-n`) |
+| `follow-ups.yaml` | YAML | improvements for later, which the task does not need (`FU-n`); created with the first one |
 | `journal.yaml` | YAML | events in date order (`J-nnn`) |
 | `judge.yaml` | YAML | the judge's verdicts in date order (`JV-nnn`): `date`, `stop`, `target`, `mode`, `model` (the category's, from `autonomy.yaml`), `verdict`, `reason`, `signals`, `notes`, `user_answer` (`agree`, `disagree` or null) and `user_note` (the reason of a disagreement); written only by `task.py judge` and `task.py answer`; its text is the judge's own, so the ids it cites are not checked |
 | `brief.md` | md + YAML header | the consolidated view: today, target, path, open items. Header: `code`, `title`, `date`, and `sources` (one hash per group of files it summarises, see Brief blocks) |
@@ -24,7 +25,7 @@ A task folder records the facts, decisions, plan and proof behind one piece of w
 
 A closed task leaves `<home>/tasks/<main-repo>/closed/<task>/` in place of its folder, holding `files.zip`, `manifest.yaml`, `closed.md`, `pending.yaml` and `follow-ups.yaml`, plus a copy of `judge.yaml` when the task has one, read by the retro of later tasks (see `../steps/close.md`).
 
-Where each thing goes: **fact** → context; **choice** → decision; **change to the code** → a `/flow` feature; **proof** → validation; **experiment that picks an option** → spike (a validation with `decides`); **action with someone else** → pending; **event** (something read, decided, changed) → journal. Cite a fact by what it says in a few words and its id in parentheses; never copy it.
+Where each thing goes: **fact** → context; **choice** → decision; **change to the code** → a `/flow` feature; **proof** → validation; **experiment that picks an option** → spike (a validation with `decides`); **what the task still lacks** (an action with someone else) → pending; **improvement for later**, an extra the task can end without → follow-up; **event** (something read, decided, changed) → journal. Cite a fact by what it says in a few words and its id in parentheses; never copy it.
 
 ## Chain
 
@@ -54,7 +55,7 @@ Each link is written in one place; `status.py` derives the reverse:
 | `N-n` | a note item of an Aha story, an item like `AC-n` (`extensions/aha/aha.md`) | `acs.yaml` |
 | `X-n` | item beyond the base text (nice to have), so scope growth stays visible | `acs.yaml` |
 | `AC-n.m`, `X-n.m` | requirement inside an item | `acs.yaml` |
-| `D-nn`, `V-nn`, `P-n`, `J-nnn`, `JV-nnn` | decision, validation, pending item, journal note, judge verdict | their files |
+| `D-nn`, `V-nn`, `P-n`, `FU-n`, `J-nnn`, `JV-nnn` | decision, validation, pending item, follow-up, journal note, judge verdict | their files |
 | `<CODE>-n`, `<CODE>-n.m` | section of a context file or of `brief.md` | the heading itself |
 
 - Each context file declares an upper-case `code` in its header, and each heading carries the id: `## NOW-7 Firewall today`, `### NOW-7.2 Docker bypasses ufw`.
@@ -84,7 +85,7 @@ By hand stay the prose and structure the scripts cannot know: `README.md`, `acs.
 | decision | `decisions/D-nn-*.yaml` | `open` (no option chosen) → `proposed` (option recommended, awaiting confirmation) → `decided`; `decided`, `proposed` → `superseded` (with `superseded_by`); `dropped` (the question no longer exists) | `task.py decide`, `supersede` (a decided decision is never decided again: supersede it), `drop` |
 | validation | `validations/V-nn-*.yaml` | `pending` → `passed` \| `failed` (rerun allowed) \| `dropped` (final) | `task.py validate` |
 | pending item | `pending.yaml` | `open` → `done` \| `dropped` (both final) | `task.py close`; in a closed folder, `close.py --close-item` |
-| follow-up | `closed/<task>/follow-ups.yaml` | `open` → `done` \| `dropped` (both final) | `close.py --close-item` |
+| follow-up | `follow-ups.yaml` | `open` → `done` \| `dropped` (both final) | `task.py close`; in a closed folder, `close.py --close-item` |
 | requirement | `acs.yaml` | `discovery` → `deciding` → `decided` → `built` → `concluded` (it can move back) | `task.py sync` |
 | item | `acs.yaml` | the lowest status of its requirements, or `dropped` (an `X-n` the user dropped, written by hand) | `task.py sync` |
 
@@ -123,6 +124,10 @@ A spike is a validation with `decides: [D-nn]`: an experiment, usually on a real
 ## Pending
 
 One entry per action with someone else, with `id`, `with`, `action`, `refs`, `status`, `closed` and `link`. `with` names who; `action` what must happen; `refs` the ids behind it. Closing sets `status: done` (or `dropped`) and `closed`. A comment posted on an issue or ticket records its link in `link`.
+
+## Follow-ups
+
+One entry per improvement for later, with `id`, `text`, `refs`, `status` and `closed`, plus `link` when closed with one. It never holds the step, a gate or the close check, and `status.py` lists the open ones apart from the Agenda. When the task cannot end without it, it is a pending item, a decision or a requirement instead.
 
 ## Journal
 

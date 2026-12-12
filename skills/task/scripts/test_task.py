@@ -1096,6 +1096,25 @@ def test_router_has_free_text_table():
     assert '`status.py <target> --text "' in resume and "Free text" in resume
 
 
+@pytest.mark.parametrize("step", ["decide", "plan", "review", "feedback"])
+def test_steps_propose_a_follow_up_for_an_improvement(step):
+    text_of = open(os.path.join(SKILL_DIR, "steps", "%s.md" % step), encoding="utf-8").read()
+    lines = [line for line in text_of.splitlines() if "task.py new follow-up" in line]
+    assert lines and all("improvement" in line and "propose" in line for line in lines), step
+
+
+def test_format_tells_a_follow_up_from_a_pending_item():
+    text_of = open(os.path.join(SKILL_DIR, "reference", "format.md"), encoding="utf-8").read()
+    rows = [line for line in text_of.splitlines() if line.startswith("|")]
+    assert any(r.startswith("| `follow-ups.yaml` | YAML |") and "`FU-n`" in r for r in rows), "Files"
+    assert any(r.startswith("| `D-nn`") and "`FU-n`" in r and "follow-up" in r for r in rows), "Ids"
+    status_row = next(r for r in rows if r.startswith("| follow-up |"))
+    assert "| `follow-ups.yaml` |" in status_row and "`task.py close`" in status_row and "`close.py --close-item`" in status_row
+    where = next(line for line in text_of.splitlines() if "Where each thing goes" in line)
+    assert "what the task still lacks" in where and "pending" in where
+    assert "improvement for later" in where and "follow-up" in where
+
+
 def test_router_names_a_file_for_every_command():
     rows = dict(re.findall(r"^\| `(\w+)` \| `(steps/[\w.-]+)` \|", router_section("Steps"), re.M))
     route_doc = open(os.path.join(SKILL_DIR, "docs", "route.md"), encoding="utf-8").read()
