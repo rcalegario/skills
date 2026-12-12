@@ -9,11 +9,12 @@ Usage:
     python task.py [target] new decision SLUG --title T --question Q [--born-from D-01] [--requirement AC-1.1,AC-2.1] [--discuss-with me]
     python task.py [target] new validation SLUG --title T --how H --expected E [--where W] [--requirement AC-1.1,AC-2.1 | --decides D-01]
     python task.py [target] new pending --with WHO --action A [--refs D-01]
+    python task.py [target] new follow-up --text TEXT [--refs D-01]
     python task.py [target] decide D-nn --decision TEXT --why TEXT [--proposed] [--pr-note TEXT]
     python task.py [target] supersede D-old D-new
     python task.py [target] drop D-nn --why TEXT
     python task.py [target] validate V-nn --status passed|failed|dropped [--evidence TEXT] [--attach FILE]
-    python task.py [target] close P-n [--status done|dropped] [--link URL]
+    python task.py [target] close P-n|FU-n [--status done|dropped] [--link URL]
     python task.py [target] consolidate
     python task.py [target] merged
     python task.py [target] abandon --why TEXT
@@ -74,7 +75,7 @@ def cmd_drop(root, a):
 
 def cmd_new(root, a):
     return {"decision": commands.cmd_new_decision, "validation": commands.cmd_new_validation,
-            "pending": commands.cmd_new_pending}[a.kind](root, a)
+            "pending": commands.cmd_new_pending, "follow-up": commands.cmd_new_follow_up}[a.kind](root, a)
 
 
 # The edit each command makes before the load, the sync and the check.
@@ -157,6 +158,10 @@ def build_parser():
     p.add_argument("--with", dest="who", required=True)
     p.add_argument("--action", required=True)
     p.add_argument("--refs")
+
+    fu = add("follow-up", new)
+    fu.add_argument("--text", required=True, help="an improvement for later, beyond what the task needs")
+    fu.add_argument("--refs")
 
     de = add("decide")
     de.add_argument("id")

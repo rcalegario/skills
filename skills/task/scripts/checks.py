@@ -30,11 +30,11 @@ DECISION_STATUSES = ("open", "proposed", "decided", "superseded", "dropped")
 INACTIVE = task_derive.INACTIVE
 OPTION_STATUSES = ("chosen", "recommended", "alternative", "dropped")
 VALIDATION_STATUSES = ("pending", "passed", "failed", "dropped")
-PENDING_STATUSES = ("open", "done", "dropped")
+PENDING_STATUSES = ("open", "done", "dropped")  # of a pending item and of a follow-up
 ORDER = task_derive.ORDER
 ITEM_STATUSES = ORDER + ["dropped"]
 
-ID_RE = r"(?:D-\d{2}|V-\d{2}|J-\d{3}|JV-\d{3}|P-\d+|(?:AC|X)-\d+(?:\.\d+)?)"
+ID_RE = r"(?:D-\d{2}|V-\d{2}|J-\d{3}|JV-\d{3}|P-\d+|FU-\d+|(?:AC|X)-\d+(?:\.\d+)?)"
 # The judge's own words, kept as given: the ids they cite are not checked.
 VERBATIM = ("judge.yaml",)
 
@@ -45,6 +45,7 @@ LIST_FIELDS = {
     "decision": ("born_from", "discuss_with", "context", "options"),
     "validation": ("decides", "attachments", "depends_on"),
     "pending": ("with", "refs"),
+    "follow-up": ("refs",),
     "journal": ("refs",),
     "item": ("requirements",),
     "requirement": ("validations",),
@@ -86,6 +87,8 @@ def check_lists(task):
         each(val, "validation", "%s:" % v)
     for p in task.pending if isinstance(task.pending, list) else []:
         each(p, "pending", "pending.yaml: %s" % (p.get("id") if isinstance(p, dict) else None))
+    for f in task.follow_ups if isinstance(task.follow_ups, list) else []:
+        each(f, "follow-up", "follow-ups.yaml: %s" % (f.get("id") if isinstance(f, dict) else None))
     for j in task.journal if isinstance(task.journal, list) else []:
         each(j, "journal", "journal.yaml: %s" % (j.get("id") if isinstance(j, dict) else None))
     for item in task.items if isinstance(task.items, list) else []:
@@ -174,22 +177,32 @@ def check_shapes(task):
         for att in as_list(val.get("attachments")):
             if not os.path.isfile(task.path("validations", "evidence", str(att))):
                 task.fail("%s: attachment %s is not in validations/evidence/" % (v, att))
-    ids = [p.get("id") for p in task.pending if isinstance(p, dict)]
-    for p in task.pending:
-        if not isinstance(p, dict) or not p.get("id"):
-            task.fail("pending.yaml: every entry needs an 'id'")
-            continue
-        if ids.count(p["id"]) > 1:
-            task.fail("pending.yaml: id %s is duplicated" % p["id"])
-        if p.get("status") not in PENDING_STATUSES:
-            task.fail("%s: status must be one of %s" % (p["id"], ", ".join(PENDING_STATUSES)))
-        if p.get("status") in ("done", "dropped") and not p.get("closed"):
-            task.fail("%s: status %s needs 'closed'" % (p["id"], p.get("status")))
+    for p in closable(task, task.pending, "pending.yaml"):
         if not as_list(p.get("with")) or not str(p.get("action") or "").strip():
             task.fail("%s: needs 'with' and 'action'" % p["id"])
+    for f in closable(task, task.follow_ups, "follow-ups.yaml"):
+        if not str(f.get("text") or "").strip():
+            task.fail("%s: needs 'text'" % f["id"])
     jids = [j.get("id") for j in task.journal if isinstance(j, dict)]
     for jid in sorted({j for j in jids if jids.count(j) > 1}):
         task.fail("journal.yaml: id %s is duplicated" % jid)
+
+
+def closable(task, entries, name):
+    """Each entry of file `name` that has an id, after failing what pending items and follow-ups share:
+    a missing or duplicated id, an unknown status, an ended entry with no date."""
+    ids = [e.get("id") for e in entries if isinstance(e, dict)]
+    for e in entries:
+        if not isinstance(e, dict) or not e.get("id"):
+            task.fail("%s: every entry needs an 'id'" % name)
+            continue
+        if ids.count(e["id"]) > 1:
+            task.fail("%s: id %s is duplicated" % (name, e["id"]))
+        if e.get("status") not in PENDING_STATUSES:
+            task.fail("%s: status must be one of %s" % (e["id"], ", ".join(PENDING_STATUSES)))
+        if e.get("status") in ("done", "dropped") and not e.get("closed"):
+            task.fail("%s: status %s needs 'closed'" % (e["id"], e.get("status")))
+        yield e
 
 
 def check_verdicts(task):
@@ -231,6 +244,7 @@ def defined_ids(task):
     ids |= {j.get("id") for j in task.journal if isinstance(j, dict)}
     ids |= {e.get("id") for e in task.verdicts if isinstance(e, dict)}
     ids |= {p.get("id") for p in task.pending if isinstance(p, dict)}
+    ids |= {f.get("id") for f in task.follow_ups if isinstance(f, dict)}
     for item in task.items:
         ids.add(item.get("id"))
         ids |= {r.get("id") for r in as_list(item.get("requirements"))}

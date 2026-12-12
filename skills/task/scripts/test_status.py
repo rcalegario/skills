@@ -163,6 +163,29 @@ def test_failures(task, rel, text, expected):
     assert any(expected in f for f in loaded(task).failures), loaded(task).failures
 
 
+FOLLOW_UP = "- id: FU-1\n  text: Split the archive\n  refs: [D-01]\n  status: open\n  closed: null\n"
+
+
+@pytest.mark.parametrize("rel,text,expected", [
+    ("follow-ups.yaml", FOLLOW_UP.replace("id: FU-1", "ref: x"), "follow-ups.yaml: every entry needs an 'id'"),
+    ("follow-ups.yaml", FOLLOW_UP * 2, "follow-ups.yaml: id FU-1 is duplicated"),
+    ("follow-ups.yaml", FOLLOW_UP.replace("Split the archive", "''"), "FU-1: needs 'text'"),
+    ("follow-ups.yaml", FOLLOW_UP.replace("status: open", "status: later"),
+     "FU-1: status must be one of open, done, dropped"),
+    ("follow-ups.yaml", FOLLOW_UP.replace("status: open", "status: done"), "FU-1: status done needs 'closed'"),
+    ("follow-ups.yaml", FOLLOW_UP.replace("status: open", "status: dropped"), "FU-1: status dropped needs 'closed'"),
+    ("follow-ups.yaml", FOLLOW_UP.replace("[D-01]", "D-01"), "follow-ups.yaml: FU-1 refs must be a list ([D-01])"),
+    ("follow-ups.yaml", FOLLOW_UP.replace("D-01", "D-09"), "follow-ups.yaml: cites D-09, which does not exist"),
+    ("context/now.md", "See FU-2.\n", "context/now.md: cites FU-2, which does not exist"),
+])
+def test_follow_ups_file_is_checked(task, rel, text, expected):
+    write(task, "follow-ups.yaml", FOLLOW_UP)
+    write(task, "context/cites.md", "See FU-1.\n")
+    assert not loaded(task).failures
+    write(task, rel, text)
+    assert expected in loaded(task).failures, loaded(task).failures
+
+
 def test_cycle_in_born_from(task):
     write(task, "decisions/D-01-source.yaml", D01.replace("born_from: []", "born_from: [D-02]"))
     write(task, "decisions/D-02-name.yaml", D02)

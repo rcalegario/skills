@@ -153,6 +153,22 @@ def test_new_pending_numbers_and_opens_the_item(folder):
     assert text(folder, "pending.yaml").startswith("# pending\n")
 
 
+def test_new_follow_up_numbers_and_opens_the_item(folder):
+    assert not (folder / "follow-ups.yaml").exists()
+    assert run(folder, "new", "follow-up", "--text", "Split the archive", "--refs", "D-01,V-01") == 0
+    assert run(folder, "new", "follow-up", "--text", "Export to CSV: too") == 0
+    assert load(folder, "follow-ups.yaml") == [
+        {"id": "FU-1", "text": "Split the archive", "refs": ["D-01", "V-01"], "status": "open", "closed": None},
+        {"id": "FU-2", "text": "Export to CSV: too", "refs": [], "status": "open", "closed": None}]
+
+
+@pytest.mark.parametrize("given", ["", "  \n"])
+def test_new_follow_up_refuses_an_empty_text(folder, capsys, given):
+    assert run(folder, "new", "follow-up", "--text", given) == 1
+    assert "ERROR: a follow-up needs --text" in capsys.readouterr().out
+    assert not (folder / "follow-ups.yaml").exists()
+
+
 def test_new_decision_takes_the_next_id_and_links_to_its_parent(folder):
     assert run(folder, "new", "decision", "template-name", "--title", "Template name",
                "--question", "Which prefix?", "--born-from", "D-01", "--discuss-with", "team") == 0
@@ -566,6 +582,33 @@ def test_close_stamps_the_pending_item(folder):
     assert run(folder, "close", "P-1", "--link", "https://example.com/c/1") == 0
     p = load(folder, "pending.yaml")[0]
     assert (p["status"], str(p["closed"]), p["link"]) == ("done", TODAY, "https://example.com/c/1")
+
+
+def test_close_stamps_the_follow_up(folder):
+    run(folder, "new", "pending", "--with", "ana", "--action", "Ask")
+    for name in ("First", "Second", "Third"):
+        run(folder, "new", "follow-up", "--text", name)
+    pending = text(folder, "pending.yaml")
+    assert run(folder, "close", "FU-1", "--link", "https://example.com/c/1") == 0
+    assert run(folder, "close", "FU-2", "--status", "dropped") == 0
+    first, second, third = load(folder, "follow-ups.yaml")
+    assert (first["status"], str(first["closed"]), first["link"]) == ("done", TODAY, "https://example.com/c/1")
+    assert (second["status"], str(second["closed"])) == ("dropped", TODAY) and "link" not in second
+    assert (third["status"], third["closed"]) == ("open", None)
+    assert text(folder, "pending.yaml") == pending
+
+
+def test_close_refuses_an_unknown_or_closed_follow_up(folder, capsys):
+    assert run(folder, "close", "FU-1") == 1
+    assert "ERROR: FU-1 is not defined in follow-ups.yaml" in capsys.readouterr().out
+    assert not (folder / "follow-ups.yaml").exists()
+    run(folder, "new", "follow-up", "--text", "First")
+    run(folder, "close", "FU-1")
+    before = text(folder, "follow-ups.yaml")
+    capsys.readouterr()
+    assert run(folder, "close", "FU-1", "--status", "dropped") == 1
+    assert "ERROR: FU-1 is already done" in capsys.readouterr().out
+    assert text(folder, "follow-ups.yaml") == before
 
 
 def test_consolidate_stamps_the_date_and_the_sources(folder):

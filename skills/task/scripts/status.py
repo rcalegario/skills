@@ -84,6 +84,7 @@ class Task:
         self.items = self.model.load(self.path("acs.yaml"), []) or []
         self.journal = self.model.load(self.path("journal.yaml"), []) or []
         self.pending = self.model.load(self.path("pending.yaml"), []) or []
+        self.follow_ups = self.model.load(self.path("follow-ups.yaml"), []) or []
         self.verdicts = self.model.load(self.path("judge.yaml"), []) or []
         self.decisions = self.load_dir("decisions", "D")
         self.validations = self.load_dir("validations", "V")

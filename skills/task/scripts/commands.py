@@ -46,6 +46,9 @@ def split_refs(text):
     return [r.strip() for r in (text or "").split(",") if r.strip()]
 
 
+# The file each item that `close` ends lives in, by id prefix, in an open task and in a closed folder.
+ITEM_FILE = {"P": "pending.yaml", "FU": "follow-ups.yaml"}
+
 # The journal types: the events the closing timeline shows, then `note` for any other event.
 TIMELINE_TYPES = ("start", "decision", "consolidate", "plan", "spike", "spec", "build", "validation", "review",
                   "outbound", "pr", "merge", "finish", "abandon", "correction")
@@ -135,6 +138,17 @@ def cmd_new_pending(root, a):
     ye.append_item(path, ye.item_lines([("id", ident), ("with", split_refs(a.who)), ("action", a.action),
                                   ("refs", split_refs(a.refs)), ("status", "open")]), items)
     return "%s pending" % ident
+
+
+def cmd_new_follow_up(root, a):
+    if not a.text.strip():
+        raise Refusal("a follow-up needs --text: the improvement, in one sentence")
+    path = os.path.join(root, ITEM_FILE["FU"])
+    items = yamlio.load(path, []) or []
+    ident = yamlio.next_id([i.get("id") for i in items if isinstance(i, dict)], "FU")
+    ye.append_item(path, ye.item_lines([("id", ident), ("text", a.text), ("refs", split_refs(a.refs)),
+                                        ("status", "open"), ("closed", None)]), items)
+    return "%s follow-up" % ident
 
 
 def cmd_new_decision(root, a):
@@ -301,9 +315,9 @@ def set_validation(path, state, evidence, attachments):
     ye.edit(path, None, change, lambda d: d.get("status") == state)
 
 
-def cmd_close(root, a, name="pending.yaml"):
-    """Close item `a.id` of root/<name>: status and closed date (and link), as pending.yaml and the
-    follow-ups.yaml of a closed task share them."""
+def cmd_close(root, a):
+    """Close item `a.id` in the file its prefix names (ITEM_FILE): status and closed date (and link)."""
+    name = ITEM_FILE.get(a.id.split("-")[0], ITEM_FILE["P"])
     path = os.path.join(root, name)
     lines = ye.read_lines(path) if os.path.isfile(path) else []
     blocks = ye.item_blocks(lines, "id", a.id)
