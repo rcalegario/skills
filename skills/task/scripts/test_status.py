@@ -186,6 +186,18 @@ def test_follow_ups_file_is_checked(task, rel, text, expected):
     assert expected in loaded(task).failures, loaded(task).failures
 
 
+@pytest.mark.parametrize("option", [[], ["--all"]])
+@pytest.mark.parametrize("text, failure, line", [
+    (FOLLOW_UP.replace("text: Split the archive", "note: x"), "FU-1: needs 'text'", "- FU-1 (no text)"),
+    (FOLLOW_UP.replace("id: FU-1", "ref: x"), "follow-ups.yaml: every entry needs an 'id'", "- (no id) Split the archive"),
+])
+def test_an_incomplete_follow_up_is_reported(task, capsys, text, failure, line, option):
+    write(task, "follow-ups.yaml", text)
+    assert status.main([str(task), *option]) == 1
+    out = capsys.readouterr().out
+    assert failure in out and line in out.splitlines()
+
+
 def test_cycle_in_born_from(task):
     write(task, "decisions/D-01-source.yaml", D01.replace("born_from: []", "born_from: [D-02]"))
     write(task, "decisions/D-02-name.yaml", D02)

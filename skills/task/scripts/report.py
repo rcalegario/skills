@@ -50,7 +50,7 @@ def render_compact(state):
     out += spike_block(state["spikes"], gap=False)
     out += agenda_block({who: [dict(e, title=short(e["title"])) for e in entries]
                          for who, entries in state["agenda"].items()}, gap=False)
-    out += follow_up_block([dict(f, text=short(f["text"])) for f in state["follow_ups"]], gap=False)
+    out += follow_up_block([dict(f, text=short(f.get("text"))) for f in state["follow_ups"]], gap=False)
     return "\n".join(out)
 
 
@@ -122,11 +122,12 @@ def agenda_block(agenda, gap):
 
 
 def follow_up_block(follow_ups, gap):
-    """The open follow-ups, apart from the Agenda since they hold nothing; gap as in the Agenda."""
+    """The open follow-ups, apart from the Agenda since they hold nothing; gap as in the Agenda.
+    One with no id or text still shows: the checks say what it lacks."""
     if not follow_ups:
         return []
     return ["\n# Follow-ups\n" if gap else "# Follow-ups"] + [
-        "- %s %s" % (f["id"], " ".join(str(f["text"]).split())) for f in follow_ups]
+        "- %s %s" % (f.get("id") or "(no id)", " ".join(str(f.get("text") or "(no text)").split())) for f in follow_ups]
 
 
 def render_full(state, statuses, roots):
