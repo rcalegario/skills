@@ -131,13 +131,18 @@ def cmd_autonomy(root, a):
     return "\n".join(lines + ["%s: %s, %s" % (c, table[c]["mode"], table[c]["model"]) for c in verdict.STOPS])
 
 
-def cmd_new_pending(root, a):
-    path = os.path.join(root, "pending.yaml")
+def append_entry(root, prefix, fields):
+    """Append an entry with the next `prefix` id to its file (ITEM_FILE), created with the first one; returns the id."""
+    path = os.path.join(root, ITEM_FILE[prefix])
     items = yamlio.load(path, []) or []
-    ident = yamlio.next_id([i.get("id") for i in items if isinstance(i, dict)], "P")
-    ye.append_item(path, ye.item_lines([("id", ident), ("with", split_refs(a.who)), ("action", a.action),
-                                  ("refs", split_refs(a.refs)), ("status", "open")]), items)
-    return "%s pending" % ident
+    ident = yamlio.next_id([i.get("id") for i in items if isinstance(i, dict)], prefix)
+    ye.append_item(path, ye.item_lines([("id", ident)] + fields), items)
+    return ident
+
+
+def cmd_new_pending(root, a):
+    return "%s pending" % append_entry(root, "P", [
+        ("with", split_refs(a.who)), ("action", a.action), ("refs", split_refs(a.refs)), ("status", "open")])
 
 
 def cmd_new_follow_up(root, a):
@@ -147,13 +152,7 @@ def cmd_new_follow_up(root, a):
 
 
 def add_follow_up(root, text, refs):
-    """Append an open follow-up to follow-ups.yaml, created with the first one; returns its id."""
-    path = os.path.join(root, ITEM_FILE["FU"])
-    items = yamlio.load(path, []) or []
-    ident = yamlio.next_id([i.get("id") for i in items if isinstance(i, dict)], "FU")
-    ye.append_item(path, ye.item_lines([("id", ident), ("text", text), ("refs", refs),
-                                        ("status", "open"), ("closed", None)]), items)
-    return ident
+    return append_entry(root, "FU", [("text", text), ("refs", refs), ("status", "open"), ("closed", None)])
 
 
 def cmd_new_decision(root, a):
