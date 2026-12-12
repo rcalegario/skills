@@ -642,6 +642,18 @@ def test_defer_refuses_what_is_not_an_open_pending_item(folder, capsys, ident, e
     assert (text(folder, "pending.yaml"), text(folder, "follow-ups.yaml")) == before
 
 
+@pytest.mark.parametrize("action", ["", "  action: ''\n", "  action: '  '\n"])
+def test_defer_refuses_a_pending_item_with_no_action(folder, capsys, action):
+    run(folder, "new", "follow-up", "--text", "First")
+    (folder / "pending.yaml").write_text("- id: P-1\n  with: [ana]\n%s  refs: []\n  status: open\n" % action,
+                                         encoding="utf-8")
+    before = text(folder, "pending.yaml"), text(folder, "follow-ups.yaml")
+    capsys.readouterr()
+    assert run(folder, "defer", "P-1") == 1
+    assert "ERROR: P-1 has no 'action' to defer" in capsys.readouterr().out
+    assert (text(folder, "pending.yaml"), text(folder, "follow-ups.yaml")) == before
+
+
 def test_close_refuses_an_id_of_another_kind(folder, capsys):
     before = text(folder, "pending.yaml")
     assert run(folder, "close", "D-01") == 1

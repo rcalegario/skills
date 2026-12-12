@@ -361,6 +361,8 @@ def cmd_defer(root, a):
         raise Refusal("%s is not a P-n" % a.id)
     path = os.path.join(root, ITEM_FILE["P"])
     item = open_item(path, a.id)
+    if not str(item.get("action") or "").strip():
+        raise Refusal("%s has no 'action' to defer: write it in pending.yaml first" % a.id)
     follow_up = add_follow_up(root, item["action"], item.get("refs") or [])
     end_item(path, a.id, "dropped", ("deferred_to", follow_up))
     return "%s dropped, deferred to %s" % (a.id, follow_up)
