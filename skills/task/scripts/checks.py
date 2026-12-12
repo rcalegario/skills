@@ -20,6 +20,8 @@ flow_roadmap = modules.load(os.path.join(HERE, "..", "..", "flow", "scripts", "r
 task_model = modules.load(os.path.join(HERE, "model.py"), "task_model")
 task_derive = modules.load(os.path.join(HERE, "derive.py"), "task_derive")
 task_brief = modules.load(os.path.join(HERE, "brief.py"), "task_brief")
+task_verdict = modules.load(os.path.join(HERE, "verdict.py"), "task_verdict")
+task_autonomy = modules.load(os.path.join(HERE, "autonomy.py"), "task_autonomy")
 
 BLOCKS = task_brief.BLOCKS
 generated_block, unclosed_block, heading_re = task_brief.generated_block, task_brief.unclosed_block, task_brief.heading_re
@@ -32,7 +34,9 @@ PENDING_STATUSES = ("open", "done", "dropped")
 ORDER = task_derive.ORDER
 ITEM_STATUSES = ORDER + ["dropped"]
 
-ID_RE = r"(?:D-\d{2}|V-\d{2}|J-\d{3}|P-\d+|(?:AC|X)-\d+(?:\.\d+)?)"
+ID_RE = r"(?:D-\d{2}|V-\d{2}|J-\d{3}|JV-\d{3}|P-\d+|(?:AC|X)-\d+(?:\.\d+)?)"
+# The judge's own words, kept as given: the ids they cite are not checked.
+VERBATIM = ("judge.yaml",)
 
 
 # Fields written as lists, per kind of entry; a value that is neither a list nor null fails
@@ -56,6 +60,8 @@ root_ids = task_derive.root_ids
 def run(task):
     check_lists(task)
     check_shapes(task)
+    check_verdicts(task)
+    check_judge_approvals(task)
     check_references(task)
     build_tree(task)
     check_links(task)
@@ -186,10 +192,44 @@ def check_shapes(task):
         task.fail("journal.yaml: id %s is duplicated" % jid)
 
 
+def check_verdicts(task):
+    ids = [e.get("id") for e in task.verdicts if isinstance(e, dict)]
+    for entry in task.verdicts:
+        if not isinstance(entry, dict) or not entry.get("id"):
+            task.fail("judge.yaml: every entry needs an 'id'")
+            continue
+        ident = entry["id"]
+        if ids.count(ident) > 1:
+            task.fail("judge.yaml: id %s is duplicated" % ident)
+        if not entry.get("date"):
+            task.fail("%s: needs a date" % ident)
+        for key, allowed in (("stop", task_verdict.STOPS), ("mode", task_verdict.MODES),
+                             ("model", task_autonomy.MODELS), ("user_answer", task_verdict.USER_ANSWERS)):
+            if entry.get(key) not in allowed:
+                task.fail("%s: %s %s is not one of %s" % (ident, key, entry.get(key),
+                                                          ", ".join(str(a) for a in allowed)))
+        if entry.get("user_answer") == "disagree" and not str(entry.get("user_note") or "").strip():
+            task.fail("%s: a disagreement needs its user_note" % ident)
+        for problem in task_verdict.problems(entry):
+            task.fail("%s: %s" % (ident, problem))
+
+
+def check_judge_approvals(task):
+    passed = {str(e.get("target")) for e in task.verdicts if isinstance(e, dict) and e.get("stop") == "spec"
+              and e.get("verdict") in task_verdict.PASSING}
+    for name, feat in sorted(task.features.items()):
+        approved = feat.get("approved") if isinstance(feat.get("approved"), dict) else {}
+        by = approved.get("by") if isinstance(approved.get("by"), dict) else {}
+        names = {name, str(feat["roadmap"])} if feat.get("roadmap") else {name}
+        if "judge" in by.values() and not passed & names:
+            task.fail("%s: approved by the judge with no pass verdict on its spec in judge.yaml" % name)
+
+
 def defined_ids(task):
     """(every id the folder defines, the codes of its context files and brief)."""
     ids = set(task.decisions) | set(task.validations)
     ids |= {j.get("id") for j in task.journal if isinstance(j, dict)}
+    ids |= {e.get("id") for e in task.verdicts if isinstance(e, dict)}
     ids |= {p.get("id") for p in task.pending if isinstance(p, dict)}
     for item in task.items:
         ids.add(item.get("id"))
@@ -213,6 +253,8 @@ def check_references(task):
     id_re = re.compile(r"\b%s\b" % pattern)
     for path in task.text_files():
         rel = os.path.relpath(path, task.root).replace("\\", "/")
+        if rel in VERBATIM:
+            continue
         text = task.model.text(path)
         for ref in sorted(set(id_re.findall(text))):
             if ref not in defined:

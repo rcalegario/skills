@@ -1,5 +1,5 @@
-"""commands.py - the edits of each task.py command: journal, new, decide, supersede, drop, validate, close, consolidate,
-merged, abandon.
+"""commands.py - the edits of each task.py command: journal, judge, new, decide, supersede, drop, validate, close,
+consolidate, merged, abandon.
 
 Each command edits only the lines it owns (comments and order stay), through the repo's lib/yamledit, and
 returns the line task.py prints; a Refusal is printed as an ERROR. The sync and the check that follow every
@@ -15,9 +15,12 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", ".."))
 
 from lib import ghutil  # noqa: E402
 from lib import gitutil  # noqa: E402
+from lib import modules  # noqa: E402
 from lib import yamledit as ye  # noqa: E402
 from lib import yamlio  # noqa: E402
 
+verdict = modules.load(os.path.join(HERE, "verdict.py"), "task_verdict")
+autonomy = modules.load(os.path.join(HERE, "autonomy.py"), "task_autonomy")
 
 
 class Refusal(Exception):
@@ -61,6 +64,68 @@ def cmd_journal(root, a):
         fields.append(("session", session))
     ye.append_item(path, ye.item_lines(fields), notes)
     return "%s journal note" % ident
+
+
+def cmd_judge(root, a):
+    """Append the judge's verdict to judge.yaml as the next JV-nnn and say who answers the stop."""
+    text = a.answer
+    if a.answer_file is not None:
+        try:
+            with open(a.answer_file, encoding="utf-8") as f:
+                text = f.read()
+        except OSError as exc:
+            raise Refusal("cannot read %s: %s; the stop goes to the user" % (a.answer_file, exc.strerror))
+    try:
+        block = verdict.answer(text)
+        category = autonomy.load()[a.stop]
+    except (verdict.Malformed, autonomy.Invalid) as exc:
+        raise Refusal("%s; the stop goes to the user" % exc)
+    path = os.path.join(root, "judge.yaml")
+    entries = yamlio.load(path, []) or []
+    ident = yamlio.next_id([e.get("id") for e in entries if isinstance(e, dict)], "JV", 3)
+    fields = [("id", ident), ("date", yamlio.today()), ("stop", a.stop), ("target", a.target),
+              ("mode", category["mode"]), ("model", category["model"])]
+    fields += [(k, block[k]) for k in verdict.KEYS] + [("user_answer", None)]
+    ye.append_item(path, ye.item_lines(fields), entries)
+    return "%s %s · %s" % (ident, block["verdict"], autonomy.who(category["mode"], block["verdict"]))
+
+
+def cmd_answer(root, a):
+    """Record whether the owner agrees with verdict `a.id`, with the reason of a disagreement."""
+    if bool(a.why) != a.disagree:
+        raise Refusal("--disagree needs --why, and --agree takes none")
+    path = os.path.join(root, "judge.yaml")
+    lines = ye.read_lines(path) if os.path.isfile(path) else []
+    blocks = ye.item_blocks(lines, "id", a.id)
+    if len(blocks) != 1:
+        raise Refusal("%s is not defined in judge.yaml" % a.id)
+    start, end, indent = blocks[0]
+    answer = "disagree" if a.disagree else "agree"
+    ye.set_key(lines, start, end, indent, "user_answer", answer)
+    end = ye.block_end(lines, start, indent - 2)
+    if a.disagree:
+        ye.set_key(lines, start, end, indent, "user_note", ye.scalar(a.why), after="user_answer")
+    else:
+        ye.remove_key(lines, start, end, indent, "user_note")
+    ye.write_lines(path, lines, lambda d: any(e.get("id") == a.id and e.get("user_answer") == answer and
+                                              e.get("user_note") == (a.why or None) for e in d))
+    return "%s %s" % (a.id, answer)
+
+
+def cmd_autonomy(root, a):
+    """Show each category's mode and model, or flip one field of a category in autonomy.yaml."""
+    changes = [(f, getattr(a, f)) for f in autonomy.FIELDS if getattr(a, f)]
+    if bool(a.stop) != bool(changes):
+        raise Refusal("--stop needs --mode or --model, and they need --stop")
+    try:
+        if changes:
+            return "\n".join(autonomy.flip(a.stop, changes))
+        table = autonomy.load()
+    except autonomy.Invalid as exc:
+        raise Refusal(str(exc))
+    used = autonomy.source()
+    lines = ["from %s" % os.path.basename(used) + ("" if used == autonomy.FILE else ": no autonomy.yaml yet")]
+    return "\n".join(lines + ["%s: %s, %s" % (c, table[c]["mode"], table[c]["model"]) for c in verdict.STOPS])
 
 
 def cmd_new_pending(root, a):
@@ -264,26 +329,29 @@ DEFAULT_TARGET = "main"
 def unmerged(repo, features):
     """One line per PR or branch of README `repo` that has not reached its target; [] when it has.
 
-    A repo whose features carry a `pr:` is merged when each PR is MERGED; any other repo is a local merge,
+    A repo whose features carry a `pr:` is merged when each PR is MERGED into its target (a stacked PR merged
+    into the previous milestone's branch has not reached it); any other repo is a local merge,
     merged when its branch is an ancestor of its target, or, once the branch is gone, when every task commit
     of its features is, and none is recorded counts as not merged. A task that names its own `repo` committed
     to another repository, so its commit is not checked here."""
     name = str(repo.get("name"))
     mine = [(f, feat) for f, feat in sorted(features.items()) if feat.get("repo") == name]
+    target = str(repo.get("target") or DEFAULT_TARGET)
     with_pr = [(f, feat.get("pr")) for f, feat in mine if feat.get("pr")]
     if with_pr:
         out = []
         for feature, url in with_pr:
             try:
-                state = ghutil.pr_state(str(url))
+                pr = ghutil.pr_merge(str(url))
             except ghutil.GhError as exc:
                 out.append("%s: PR %s could not be read: %s" % (feature, url, exc))
                 continue
-            if state != "MERGED":
-                out.append("%s: PR %s is %s" % (feature, url, state))
+            if pr["state"] != "MERGED":
+                out.append("%s: PR %s is %s" % (feature, url, pr["state"]))
+            elif pr["base"] != target:
+                out.append("%s: PR %s merged into %s, not %s" % (feature, url, pr["base"], target))
         return out
     origin, branch = repo.get("origin"), repo.get("branch")
-    target = str(repo.get("target") or DEFAULT_TARGET)
     if not origin or not branch:
         return ["%s: needs origin and branch in the README to check a local merge" % name]
     origin = os.path.expanduser(str(origin))

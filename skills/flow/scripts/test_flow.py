@@ -279,6 +279,30 @@ def test_approve_l_in_two_steps(repo):
     assert str(d["base"]) == head(repo)
 
 
+def test_approve_by_judge_records_the_step(repo, capsys):
+    feature(repo).write_text(DRAFT_M)
+    assert run(repo, "approve", "demo", "spec", "--by", "judge") == 0
+    assert data(repo)["approved"]["by"] == {"spec": "judge", "tasks": "judge"}
+    assert run(repo, "check", "demo") == 0
+    for by in ([], ["--by", "user"]):
+        feature(repo).write_text(DRAFT_M)
+        assert run(repo, "approve", "demo", "spec", *by) == 0
+        assert "by" not in data(repo)["approved"]
+    draft = DRAFT_M.replace("size: M", "size: L")
+    feature(repo).write_text(draft)
+    assert run(repo, "approve", "demo", "spec") == 0
+    assert run(repo, "approve", "demo", "tasks", "--by", "judge") == 0
+    assert data(repo)["approved"]["by"] == {"tasks": "judge"}
+    feature(repo).write_text(draft)
+    assert run(repo, "approve", "demo", "spec", "--by", "judge") == 0
+    assert run(repo, "approve", "demo", "tasks", "--by", "judge") == 0
+    assert data(repo)["approved"]["by"] == {"spec": "judge", "tasks": "judge"}
+    assert run(repo, "check", "demo") == 0
+    feature(repo).write_text(feature(repo).read_text().replace("tasks: judge}", "tasks: me}"))
+    assert run(repo, "check", "demo") == 1
+    assert "approved.by.tasks must be one of user, judge" in capsys.readouterr().out
+
+
 def test_approve_refuses_when_check_fails(repo, capsys):
     feature(repo).write_text(DRAFT_M.replace("covers: [AC2]", "covers: [AC1]"))
     assert run(repo, "approve", "demo", "spec") == 1
@@ -529,6 +553,24 @@ def test_roadmap_derives_status_and_frontier(repo, capsys):
     assert "building  F1.1" in out and "[demo]" in out
     assert "M1 - Export: 0/2 done" in out
     assert "Ready to start" not in out  # F1.2 waits on F1.1, F2.1 on all of M1
+
+
+@pytest.mark.parametrize("value,code", [(None, 0), ('"additive: new files only"', 0), ('""', 1), ("true", 1)])
+def test_roadmap_checks_mergeable_alone(repo, capsys, value, code):
+    text = ROADMAP if value is None else ROADMAP.replace(
+        "    title: Export\n", "    title: Export\n    mergeable_alone: %s\n" % value, 1)
+    write_roadmap(repo, text)
+    assert run(repo, "roadmap") == code
+    error = "ERROR: M1 'mergeable_alone' must be a non-empty string"
+    assert (error in capsys.readouterr().out) == bool(code)
+
+
+def test_roadmap_step_and_template_ask_for_mergeable_alone():
+    draft = flow_file("steps", "roadmap.md").split("4. ", 1)[1].split("\n5. ", 1)[0]
+    assert "`mergeable_alone`" in draft and "every milestone but the last" in draft
+    assert "additive, behind a flag, or no existing flow changed" in draft
+    assert "joins the next milestone" in draft
+    assert "    mergeable_alone: " in flow_file("templates", "roadmap.yaml")
 
 
 def test_roadmap_frontier_opens_when_blocker_is_done(repo, capsys):
@@ -1416,3 +1458,44 @@ def test_router_names_every_command_and_option():
         options = {o for a in parser._actions for o in a.option_strings if o not in ("-h", "--help")}
         absent = sorted(o for o in options if not any(o in s for s in named))
         assert not absent, "the router's `%s` leaves out %s" % (command, absent)
+
+
+CATEGORY = re.compile(r"judge category `([\w-]+)`")
+
+
+def flow_file(*parts):
+    return open(os.path.join(SKILL_DIR, *parts), encoding="utf-8").read()
+
+
+def rubric_categories():
+    rubric = flow_file("..", "task", "judge", "rubric.md")
+    return re.findall(r"^### `([\w-]+)`$", rubric.split("\n## Rules\n", 1)[1], re.M)
+
+
+def test_approvals_who_answers_routes_by_category():
+    section = flow_file("reference", "approvals.md").split("\n## Who answers\n", 1)[1].split("\n## ", 1)[0]
+    for needed in ("autonomy.yaml", "judge/call.md", "task.py <task> judge --stop", "go on: auto",
+                   "ask the user: shadow", "task.py <task> answer JV-nnn --agree", "--disagree --why",
+                   "flow.py approve <feature> spec --by judge", "task.py <task> journal", "as proposals",
+                   "`/flow` used alone"):
+        assert needed in section, "Who answers does not say %r" % needed
+    assert "--answer-file <file>" in section and '--answer "<reply>"' not in section
+    assert section.index("model") < section.index("Spawn the judge") < section.index("task.py <task> judge")
+
+
+def test_flow_stops_name_a_rubric_category():
+    named = {step: CATEGORY.findall(flow_file("steps", step)) for step in ("spec.md", "build.md", "close.md")}
+    assert set(named["spec.md"]) == {"spec"}
+    assert set(named["build.md"]) == {"build-ask"}
+    assert set(named["close.md"]) == {"findings", "manual-checks"}
+    categories = rubric_categories()
+    assert len(categories) == 7
+    stray = {c for found in named.values() for c in found} - set(categories)
+    assert not stray, "flow's steps name categories the rubric lacks: %s" % stray
+
+
+def test_close_ends_a_task_session_with_the_next_command():
+    end = flow_file("steps", "close.md").split("**Inside a `/task` task**", 1)[1].split("\n", 1)[0]
+    assert "once `finish` exits 0 and the task folder is journalled" in end
+    assert "`status.py <task> --next`" in end and "open a new session" in end
+    assert "start no next feature" in end

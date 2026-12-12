@@ -69,7 +69,7 @@ Show the whole block instead of a diff when most of it is new, or when omitted c
 | Section | Usual visual |
 |---|---|
 | `task` context (`NOW-n`): how the code works today | call tree, file tree, component tree, Mermaid of the current flow |
-| `task` `brief.md` BRIEF-1 Today | the one picture of today from context (cite its id, don't redraw it in full) |
+| `task` `brief.md` BRIEF-1 Today | the one picture of today from context (cite it by what it shows and its id in parentheses, don't redraw it in full) |
 | `task` `brief.md` BRIEF-2 Target | `diff` over today's shape |
 | `task` `brief.md` BRIEF-3 Path | Mermaid `flowchart` of the order of the work, or a numbered list when it is linear |
 | `flow` `spec.md` Notes (M design) | `diff` of the file tree or call tree |
@@ -78,6 +78,7 @@ Show the whole block instead of a diff when most of it is new, or when omitted c
 ## Rules
 
 - Real names only: files, functions, components and states as they are in the code.
-- One fact lives in one place: a visual that restates a context section cites its id instead.
+- One fact lives in one place: a visual that restates a context section cites it instead, by what it says and its id in parentheses.
+- No id inside a diagram label (a node, a participant, an edge): labels say what the thing is, and the ids go in the text beside the diagram, words first.
 - No HTML in these files. A page for outside readers is `task consolidate --publish`'s job.
 - Plain prose wins when the point is one sentence.

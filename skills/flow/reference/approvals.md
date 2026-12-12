@@ -20,6 +20,23 @@ Labels below are in English. Write them in the conversation's language (`Approva
 - **On approval** is required. Name the commands, the files written, the commit and anything sent out. A yes approves only what this line names; anything more needs its own stop.
 - Sections of a body come in the order given, and an empty one is left out.
 
+## Who answers
+
+A stop whose step text names a judge category (judge category `spec`) and that runs inside a `/task` task (its specs live in a task folder) goes through the task skill's judge first. Any other stop, and every stop of `/flow` used alone, waits for the user as above.
+
+1. Read the category's `model` in the task skill's `autonomy.yaml` (`autonomy.example.yaml` when it is missing).
+2. Spawn the judge on that model, as the task skill's `judge/call.md` says, with the stop exactly as the user would see it.
+3. Write its reply to a file in the session's temporary folder with the Write tool, and record it with `task.py <task> judge --stop <category> --target <target> --answer-file <file>`, so the reply's text never goes through a shell. Exit 1: show the stop as today, with no verdict. Otherwise follow the end of the printed line:
+   - `go on: auto`: apply the notes and go on without the user. At a `spec` stop, also run `flow.py approve <feature> spec --by judge`. Journal it with `task.py <task> journal`, citing the `JV-nnn`.
+   - `ask the user: shadow`, `escalate` or `sample`: show the stop as you wrote it, with the verdict line below before **On approval**, and the notes as proposals: a note is applied only when the user's answer takes it. Then record the answer with `task.py <task> answer JV-nnn --agree`, or `--disagree --why "<the user's words>"` when the user says so or when the judge passed and the user changed the stop. A plain yes, or a question answered and then approved, is `agree`. Say in one line what was recorded, so the user can correct it.
+
+```
+⚖️ **Judge** · `pass-with-notes` · JV-nnn · <reason>
+- <each note>
+...
+➡️ <recommendation> (answer "yes" to approve and agree with the judge; add "disagree: <reason>" when you do not)
+```
+
 ## Cards
 
 No message uses a table. A list of things (options, features, criteria, tasks, checks, steps) is a stack of cards, a blank line between them:

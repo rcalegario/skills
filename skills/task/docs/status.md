@@ -19,6 +19,10 @@ Every entity with a status shows it in its own file. Two kinds:
 
 What each requirement still misses follows its status: `discovery` the missing root decision or validation; `deciding` each decision of its tree not `decided` (with `discuss_with` and the spikes it awaits); `decided` each decision needing code with no feature, and each linked feature not `done`; `built` each validation not `passed`. `status.py` prints it on its **Open** lines, one per group of requirements sharing status and what they miss, with every concluded section reduced to a count on one summary line; `--all` prints every row with the **Missing** column; `--json` carries it too. Warnings sharing the text after their first `: ` print as one line with their prefixes joined, one per warning with `--all`.
 
+## Judge verdicts
+
+`judge.yaml` has no status: `task.py judge` appends each verdict, and `checks.py` (`check_verdicts`) fails an entry with no or a duplicated `id`, no `date`, a `stop`, `mode` or `user_answer` outside `verdict.py`'s lists, a `model` outside `autonomy.py`'s, a `disagree` with no `user_note`, or a verdict, reason, signals or notes that break the rubric's rules (`verdict.problems`, the same rules `task.py judge` refuses an answer by). Its `JV-nnn` ids are defined ids that any file may cite; the text inside `judge.yaml` is the judge's own, so `check_references` skips it (`VERBATIM`). A feature whose `approved.by` names the judge for any step needs a `pass` or `pass-with-notes` verdict with stop `spec` whose `target` is the feature's name or its roadmap id (`check_judge_approvals`).
+
 ## Folder layout
 
 `checks.py` (`check_layout`) fails a folder not named `YYYY-MM-DD-HHMM-<slug>`, a README with more than one `main: true`, and a folder whose parent is not the main repo. A README with no `main` is the old layout (`tasks/<slug>/`): it only warns, so old tasks keep working.

@@ -9,7 +9,7 @@ sources: {}   # written by `task.py consolidate`; one hash per group, see docs/b
 
 ## BRIEF-1 Today
 
-How it works now, in a few paragraphs, citing context ids. One picture of today (call tree, file tree, Mermaid) when the shape is the point.
+How it works now, in a few paragraphs, citing each context section by what it says and its id in parentheses. One picture of today (call tree, file tree, Mermaid) when the shape is the point.
 
 ## BRIEF-2 Target
 

@@ -84,6 +84,7 @@ class Task:
         self.items = self.model.load(self.path("acs.yaml"), []) or []
         self.journal = self.model.load(self.path("journal.yaml"), []) or []
         self.pending = self.model.load(self.path("pending.yaml"), []) or []
+        self.verdicts = self.model.load(self.path("judge.yaml"), []) or []
         self.decisions = self.load_dir("decisions", "D")
         self.validations = self.load_dir("validations", "V")
         self.features = self.load_features()
@@ -269,6 +270,12 @@ class Task:
         """The /task step to take next (step.py)."""
         return task_step.step(self)
 
+    def next_command(self):
+        """The command that opens the next session (step.py)."""
+        name = os.path.basename(self.root)
+        stamped = task_target.STAMP.match(name)
+        return task_step.next_command(self, stamped.group(1) if stamped else name)
+
     def report(self, full=False):
         """The text report, every row with full; full also gets what collect() does not carry: each
         decision's and validation's status, and every root each requirement names, in collect()'s order."""
@@ -325,6 +332,7 @@ def run(argv):
     ap.add_argument("--find", metavar="ID", help="print <file>:<line> where ID is defined, and skip the checks")
     ap.add_argument("--json", action="store_true", help="print the state as one JSON object")
     ap.add_argument("--all", action="store_true", help="print every item, requirement and feature, not only the open ones")
+    ap.add_argument("--next", action="store_true", help="print only the command that opens the next session (../docs/step.md)")
     ap.add_argument("--text", help="the words after the target: print the Route they take (../docs/route.md)")
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
@@ -340,6 +348,12 @@ def run(argv):
         print("\n".join(hits) if hits else "%s is not defined" % args.find)
         return 0 if hits else 1
     task.check()
+    if args.next and task.failures:
+        print("# Failures\n\n" + "\n".join("- %s" % f for f in task.failures))
+        return 1
+    if args.next:
+        print(task.next_command())
+        return 0
     if args.pr_notes:
         print(task.pr_notes())
         return 1 if task.failures else 0

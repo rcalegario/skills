@@ -1,6 +1,6 @@
 # Task folder format
 
-A task folder records the facts, decisions, plan and proof behind one piece of work. It lives in `<home>/tasks/<main-repo>/<YYYY-MM-DD-HHMM>-<slug>/`: the first level is the task's main repo, the name carries the start time (see `../steps/start.md`). Templates for every file are in `../templates/`. Write in English; code, paths and names in backticks; dates `YYYY-MM-DD`; titles in YAML between quotes.
+A task folder records the facts, decisions, plan and proof behind one piece of work. It lives in `<home>/tasks/<main-repo>/<YYYY-MM-DD-HHMM>-<slug>/`: the first level is the task's main repo, the name carries the start time (see `../steps/start.md`). Templates are in `../templates/`. Write in English; code, paths and names in backticks; dates `YYYY-MM-DD`; titles in YAML between quotes.
 
 ## Files
 
@@ -15,23 +15,16 @@ A task folder records the facts, decisions, plan and proof behind one piece of w
 | `validations/evidence/` | any | logs and screenshots a validation lists in `attachments` |
 | `pending.yaml` | YAML | actions with other people or tasks (`P-n`) |
 | `journal.yaml` | YAML | events in date order (`J-nnn`) |
-| `brief.md` | md + YAML header | the consolidated view: today, target, path, open items. Header: `code`, `title`, `date`, and `sources` (one hash per group of files it summarises, see Brief blocks). BRIEF-2 holds the requirements block and BRIEF-4 the open-items block, both written by `task.py` and never by hand (see Brief blocks) |
+| `judge.yaml` | YAML | the judge's verdicts in date order (`JV-nnn`): `date`, `stop`, `target`, `mode`, `model` (the category's, from `autonomy.yaml`), `verdict`, `reason`, `signals`, `notes`, `user_answer` (`agree`, `disagree` or null) and `user_note` (the reason of a disagreement); written only by `task.py judge` and `task.py answer`; its text is the judge's own, so the ids it cites are not checked |
+| `brief.md` | md + YAML header | the consolidated view: today, target, path, open items. Header: `code`, `title`, `date`, and `sources` (one hash per group of files it summarises, see Brief blocks) |
 | `.specs/` | `/flow` | `roadmap.yaml` and `features/<id>/` with `spec.md` and `feature.yaml` |
 | `repos/<repo>/` | git worktree | the code, on the task's branch; ignored by the home repo and by `status.py` |
 
 ## Closed folder
 
-A closed task leaves `<home>/tasks/<main-repo>/closed/<task>/` in place of its folder (see `../steps/close.md`):
+A closed task leaves `<home>/tasks/<main-repo>/closed/<task>/` in place of its folder, holding `files.zip`, `manifest.yaml`, `closed.md`, `pending.yaml` and `follow-ups.yaml`, plus a copy of `judge.yaml` when the task has one, read by the retro of later tasks (see `../steps/close.md`).
 
-| Path | Written by | Holds |
-|---|---|---|
-| `files.zip` | `close.py archive` | one entry per content of the files git ignored in the task folder, named `<sha256><suffix>`; ignored by the home repo |
-| `manifest.yaml` | `close.py archive` | `task` and `files`: each ignored path with its `entry`, `sha256` and `size`, or `size` and `dropped: true` |
-| `closed.md` | `close.py write`, then the agent | header (id, title, link, repos, PRs, start, end, duration, `sessions:` the session ids of the journal, `restore:` the commit that holds the whole folder), Summary and Lessons (the agent's prose), Timeline (from the journal), Restore (the command) |
-| `pending.yaml` | `close.py write` | the `P-n` still open at the close, unchanged |
-| `follow-ups.yaml` | `close.py write` | `FU-n` with `text`, `refs`, `status` (`open`) and `closed`: open items of the brief the task leaves to later work; `close.py --open-items` lists the open ones of every closed task |
-
-Where each thing goes: **fact** → context; **choice** → decision; **change to the code** → a `/flow` feature; **proof** → validation; **experiment that picks an option** → spike (a validation with `decides`); **action with someone else** → pending; **event** (something read, decided, changed) → journal. Cite a fact by its id; never copy it.
+Where each thing goes: **fact** → context; **choice** → decision; **change to the code** → a `/flow` feature; **proof** → validation; **experiment that picks an option** → spike (a validation with `decides`); **action with someone else** → pending; **event** (something read, decided, changed) → journal. Cite a fact by what it says in a few words and its id in parentheses; never copy it.
 
 ## Chain
 
@@ -61,12 +54,12 @@ Each link is written in one place; `status.py` derives the reverse:
 | `N-n` | a note item of an Aha story, an item like `AC-n` (`extensions/aha/aha.md`) | `acs.yaml` |
 | `X-n` | item beyond the base text (nice to have), so scope growth stays visible | `acs.yaml` |
 | `AC-n.m`, `X-n.m` | requirement inside an item | `acs.yaml` |
-| `D-nn`, `V-nn`, `P-n`, `J-nnn` | decision, validation, pending item, journal note | their files |
+| `D-nn`, `V-nn`, `P-n`, `J-nnn`, `JV-nnn` | decision, validation, pending item, journal note, judge verdict | their files |
 | `<CODE>-n`, `<CODE>-n.m` | section of a context file or of `brief.md` | the heading itself |
 
 - Each context file declares an upper-case `code` in its header, and each heading carries the id: `## NOW-7 Firewall today`, `### NOW-7.2 Docker bypasses ufw`.
 - Ids are permanent: a new item takes the next free number; existing ones never move, even when the order looks odd.
-- Cite by id in plain text: `see D-12`, `(NOW-7.2)`. `status.py` fails on a cited id that does not exist, in any file.
+- Cite in plain text, the words that say what the thing is first and the id in parentheses: `the PR lock (D-12)`, `Docker bypasses ufw (NOW-7.2)`, so the reader need not look it up. `status.py` fails on a cited id that does not exist, in any file.
 - `brief.md` cites only what still holds: `status.py` also fails when it cites a `superseded` decision (naming the active end of its `superseded_by` chain), a `dropped` decision, a `dropped` item or a requirement of one. Other files may cite them as history; the brief says it in words.
 
 ## Requirements and the decision tree
@@ -129,11 +122,11 @@ A spike is a validation with `decides: [D-nn]`: an experiment, usually on a real
 
 ## Pending
 
-One entry per action with someone else. `with` names who; `refs` the ids behind it. Closing sets `status: done` (or `dropped`) and `closed`. A comment posted on an issue or ticket records its link in `link`.
+One entry per action with someone else, with `id`, `with`, `action`, `refs`, `status`, `closed` and `link`. `with` names who; `action` what must happen; `refs` the ids behind it. Closing sets `status: done` (or `dropped`) and `closed`. A comment posted on an issue or ticket records its link in `link`.
 
 ## Journal
 
-Every relevant change adds a note at the end (`task.py journal` picks the next `J-nnn` and the date): code read, decision created or changed, validation run, pending posted, reorganization. Old notes stay as written; a fix is a new note with `type: correction`. A note written inside Claude Code ends with `session`, the id of the session that wrote it (from `CLAUDE_CODE_SESSION_ID`), so a task's sessions can be listed without matching prompts; outside Claude Code the field is left out.
+Every relevant change adds a note at the end (`task.py journal` picks the next `J-nnn` and the date): code read, decision created or changed, validation run, pending posted, reorganization. Old notes stay as written; a fix is a new note with `type: correction`. A note has `id`, `date`, `type`, `text`, `refs` and `session`, the Claude Code session that wrote it, left out outside Claude Code.
 
 `--type` takes one of a closed set, and `task.py` refuses any other:
 
@@ -153,9 +146,10 @@ repos:
     worktree: repos/ponto-api              # relative to the task folder; null when none
     branch: feat/ponto-export-csv
     target: main                           # the branch it merges into; main when left out
+    merge: local                           # only for a repo that takes no PR; left out otherwise
     merged: 2026-11-20                     # written by task.py merged, never typed
 ```
 
-`merged` is written by `task.py <task> merged` once every PR of the repo's features is merged, or, for a repo whose features have no PR, once its branch (or each task commit, when the branch is gone, except a task with its own `repo`) is in `target`. `finish` waits for it on every repo.
+`merge: local` marks a repo whose work merges into its `target` on this machine, with no PR. Such a repo gets no PR when a milestone ends: its branch merges once, at the end (`steps/pr.md`).
 
 A `/flow` feature names its repo in `repo:`, and its `flow.py --root` is that repo's worktree (or `origin` when `worktree` is null).

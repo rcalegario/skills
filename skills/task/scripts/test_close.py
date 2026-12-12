@@ -12,6 +12,7 @@ import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import close as close_cli  # noqa: E402
+import conftest  # noqa: E402
 from conftest import FILES  # noqa: E402
 from test_status import D02, V01, write  # noqa: E402
 from test_task import PR, merge_folder, origin, repo_entry, run as task_run  # noqa: E402
@@ -616,6 +617,19 @@ def test_write_without_follow_ups(archived, capsys):
     assert (closed_dir(root) / "follow-ups.yaml").read_text(encoding="utf-8") == "[]\n"
 
 
+def test_write_copies_judge_yaml(archived, capsys):
+    root, _ = archived
+    home = root.parents[2]
+    write(root, "judge.yaml", verdicts(("spec", "pass", "agree"), ("findings", "escalate", None)))
+    git(home, "add", "-A")
+    git(home, "commit", "-q", "-m", "judge")
+    capsys.readouterr()
+    assert write_record(root) == 0
+    copy = closed_dir(root) / "judge.yaml"
+    assert str(copy) in capsys.readouterr().out.splitlines()
+    assert copy.read_bytes() == (root / "judge.yaml").read_bytes()
+
+
 # ------------------------------------------------------------------ remove
 
 SUMMARY = "Closed after the merge."
@@ -963,3 +977,142 @@ def test_close_item_refusals(tmp_path, capsys, case):
     before = {p.name: p.read_text(encoding="utf-8") for p in folder.iterdir()}
     assert close_item(home, capsys, task, ident) == (1, [expected])
     assert {p.name: p.read_text(encoding="utf-8") for p in folder.iterdir()} == before  # writes nothing
+
+
+# ------------------------------------------------------------------ retro
+
+CATEGORIES = ("spec", "build-ask", "findings", "manual-checks", "pr-open", "feedback", "close")
+
+
+def verdicts(*rows):
+    """judge.yaml text, one entry per (stop, verdict, user_answer[, date[, user_note]])."""
+    out = []
+    for n, row in enumerate(rows, 1):
+        stop, ruling, answer = row[:3]
+        date = row[3] if len(row) > 3 else "2026-12-01"
+        note = f'  user_note: "{row[4]}"\n' if len(row) > 4 else ""
+        out.append(f"- id: JV-{n:03d}\n  date: {date}\n  stop: {stop}\n  target: F1.1-a\n  mode: shadow\n"
+                   f"  model: opus\n  verdict: {ruling}\n  reason: r\n"
+                   f"  signals: {'[doubt]' if ruling == 'escalate' else '[]'}\n"
+                   f"  notes: {'[n]' if ruling == 'pass-with-notes' else '[]'}\n"
+                   f"  user_answer: {answer or 'null'}\n{note}")
+    return "\n".join(out)
+
+
+def retro(root, capsys):
+    capsys.readouterr()
+    code = close_cli.main([str(root), "retro"])
+    return code, capsys.readouterr().out.splitlines()
+
+
+def rows(lines):
+    """{category: the columns after it} of the table rows."""
+    return {line.split()[0]: line.split()[1:] for line in lines if line.split() and line.split()[0] in CATEGORIES}
+
+
+def test_retro_prints_a_row_per_category(task, capsys, autonomy_file):
+    autonomy_file.write_text(open(conftest.autonomy.EXAMPLE, encoding="utf-8").read().replace(
+        "spec:          {mode: shadow", "spec:          {mode: auto"), encoding="utf-8")
+    write(task, "judge.yaml", verdicts(("spec", "pass", "agree"), ("spec", "pass-with-notes", "agree"),
+                                       ("findings", "pass", "agree"), ("findings", "pass-with-notes", "disagree"),
+                                       ("close", "pass", None)))
+    write(task.parent.parent / "web" / "2026-11-25-0900-y", "judge.yaml",
+          verdicts(("spec", "escalate", "disagree")))
+    before = {p: p.stat().st_mtime_ns for p in task.parent.parent.rglob("*")}
+    code, lines = retro(task, capsys)
+    assert code == 0
+    assert lines[0] == "retro: 4 answered in this task, 5 in 2 tasks of the home"
+    table = rows(lines)
+    assert list(table) == list(CATEGORIES)
+    assert table["spec"][:6] == ["auto", "2/2", "100%", "2/3", "67%", "0"]
+    assert table["findings"][:6] == ["shadow", "1/2", "50%", "1/2", "50%", "1"]
+    assert table["close"][:6] == ["shadow", "0/0", "-", "0/0", "-", "0"]
+    assert {p: p.stat().st_mtime_ns for p in task.parent.parent.rglob("*")} == before
+
+
+AGREE, MISS, ESCALATED = ("spec", "pass", "agree"), ("spec", "pass-with-notes", "disagree"), \
+    ("spec", "escalate", "disagree")
+
+
+def proposal(task, capsys, answers):
+    write(task, "judge.yaml", verdicts(*answers))
+    code, lines = retro(task, capsys)
+    assert code == 0
+    return " ".join(rows(lines)["spec"][6:])
+
+
+@pytest.mark.parametrize("answers, expected", [
+    ([AGREE] * 15, "leave shadow"),
+    ([AGREE] * 14, "- (14 of 15)"),
+    ([AGREE] * 18 + [ESCALATED] * 2, "leave shadow"),
+    ([AGREE] * 17 + [ESCALATED] * 3, "- (20 of 15)"),
+    ([AGREE] * 15 + [MISS], "- (16 of 15)"),
+    ([AGREE] * 14 + [MISS] + [AGREE] * 10, "leave shadow"),
+], ids=["15 agree", "14 answered", "90%", "85%", "a miss in the last 10", "a miss before the last 10"])
+def test_retro_proposes_leaving_shadow_at_the_threshold(task, capsys, answers, expected):
+    assert proposal(task, capsys, answers) == expected
+
+
+@pytest.mark.parametrize("answers, expected", [
+    ([AGREE] * 15, "-"),
+    ([AGREE] * 15 + [MISS], "back to shadow"),
+    ([AGREE] * 5, "back to shadow"),
+    ([AGREE] * 17 + [ESCALATED] * 3, "back to shadow"),
+], ids=["still meets it", "a sampled miss", "under 15 answered", "85%"])
+def test_retro_proposes_back_to_shadow_on_a_miss(task, capsys, autonomy_file, answers, expected):
+    task_run(task, "autonomy", "--stop", "spec", "--mode", "auto")
+    assert proposal(task, capsys, answers) == expected
+
+
+def test_retro_lists_this_tasks_disagreements(task, capsys):
+    write(task, "judge.yaml", verdicts(("spec", "pass", "agree"), ("findings", "pass-with-notes", "disagree",
+                                                                   "2026-12-02", "N3 asked for a split")))
+    write(task.parent.parent / "web" / "2026-11-25-0900-y", "judge.yaml",
+          verdicts(("spec", "pass", "disagree", "2026-12-01", "from another task")))
+    code, lines = retro(task, capsys)
+    assert code == 0
+    assert lines[lines.index("disagreements:") + 1:] == [
+        "  JV-002 findings F1.1-a · pass-with-notes · N3 asked for a split"]
+    write(task, "judge.yaml", verdicts(("spec", "pass", "agree")))
+    assert retro(task, capsys)[1][-1] == "disagreements: none"
+
+
+def test_retro_counts_every_task_of_the_home_once(task, capsys):
+    home = task.parent.parent
+    write(task, "judge.yaml", verdicts(("spec", "pass", "agree", "2026-12-03")))
+    write(home / "app" / "closed" / task.name, "judge.yaml", verdicts(*[("spec", "pass", "disagree")] * 5))
+    write(home / "web" / "closed" / "2026-11-30-0900-z", "judge.yaml",
+          verdicts(("spec", "pass", "disagree", "2026-12-01")))
+    write(home / "web" / "2026-11-01-0900-b", "judge.yaml", verdicts(*[("spec", "pass", "agree", "2026-12-02")] * 10))
+    code, lines = retro(task, capsys)
+    assert code == 0
+    assert lines[0] == "retro: 1 answered in this task, 12 in 3 tasks of the home"
+    assert rows(lines)["spec"][3:6] == ["11/12", "92%", "0"]  # the oldest by date is the miss, out of the last 10
+
+
+@pytest.mark.parametrize("own", [None, verdicts(("spec", "pass", None))], ids=["no file", "none answered"])
+def test_retro_with_no_judged_stops(task, capsys, own):
+    if own:
+        write(task, "judge.yaml", own)
+    write(task.parent.parent / "web" / "2026-11-25-0900-y", "judge.yaml", verdicts(("spec", "pass", "agree")))
+    assert retro(task, capsys) == (0, ["retro: no judged stops in this task"])
+
+
+def test_retro_warns_on_an_unreadable_judge_yaml(task, capsys):
+    write(task, "judge.yaml", verdicts(("spec", "pass", "agree")))
+    broken = task.parent.parent / "web" / "2026-11-25-0900-y"
+    write(broken, "judge.yaml", "- id: [JV-001\n")
+    code, lines = retro(task, capsys)
+    assert code == 0
+    assert lines[0].startswith(f"WARNING: {broken / 'judge.yaml'} left out: ")
+    assert lines[1] == "retro: 1 answered in this task, 1 in 1 task of the home"
+    assert rows(lines)["spec"][3:5] == ["1/1", "100%"]
+
+
+def test_retro_refuses_an_invalid_autonomy_yaml(task, capsys, autonomy_file):
+    write(task, "judge.yaml", verdicts(("spec", "pass", "agree")))
+    autonomy_file.write_text("spec: {mode: wild, model: opus}\n", encoding="utf-8")
+    capsys.readouterr()
+    assert task_run(task, "autonomy") == 1
+    refused = capsys.readouterr().out.splitlines()
+    assert retro(task, capsys) == (1, refused)

@@ -4,7 +4,8 @@
 Commands:
   status  <feature>                         progress and the frontier (tasks ready to start)
   check   <feature>                         validate feature.yaml and spec.md; exit 1 on any error
-  approve <feature> spec|tasks              record the user's approval (M: `spec` approves both)
+  approve <feature> spec|tasks [--by user|judge]
+                                            record the approval (M: `spec` approves both); --by judge writes approved.by
   set     <feature> T<n> doing|verifying [--commit X]
                                             start a task, or record its commit (HEAD by default): it then waits for its checks
   set     <feature> AC<n> pass|fail         record the result of a criterion's checks; a task is done once every
@@ -45,7 +46,7 @@ except ImportError:
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", ".."))
 from roadmap import cmd_roadmap, sync_roadmap  # noqa: E402
 from review import AXES, CONFIDENCES, REQUIRED_AXES, SEVERITIES, SOURCES, cmd_finding  # noqa: E402
-from feature import SIZES, default_specs, resolve  # noqa: E402
+from feature import APPROVERS, SIZES, default_specs, resolve  # noqa: E402
 from progress import cmd_set  # noqa: E402
 from commands import (cmd_approve, cmd_check, cmd_finish, cmd_new, cmd_pr, cmd_review,  # noqa: E402
                       cmd_status)
@@ -64,6 +65,7 @@ def build_parser():
     approve = sub.add_parser("approve")
     approve.add_argument("feature")
     approve.add_argument("step", choices=("spec", "tasks"))
+    approve.add_argument("--by", choices=APPROVERS, default="user", help="who approved: a judge approval is recorded")
     set_ = sub.add_parser("set")
     set_.add_argument("feature")
     set_.add_argument("target", help="a task id (T1) or a criterion id (AC1)")
@@ -122,7 +124,7 @@ def main(argv=None):
     if args.command == "pr":
         return cmd_pr(path, args.url)
     if args.command == "approve":
-        code = cmd_approve(path, root, specs, args.step)
+        code = cmd_approve(path, root, specs, args.step, args.by)
     elif args.command == "set":
         code = cmd_set(path, root, specs, args.target, args.value, args.commit)
     else:

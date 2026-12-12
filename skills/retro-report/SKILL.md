@@ -22,7 +22,7 @@ Write every file in English. Talk to the user in the language they use.
 | a session id, or a unique prefix of one | **report** on that session |
 | a folder holding `retro.yaml` | **roadmap** |
 
-`retro.py pending` lists the sessions no retro has read yet, minus those the [triage](#triage) judged `skip`, to pick an id from. The **band**, a row above the prompt (`SETUP.md` step 6), offers today's sessions the triage judged `worth`, one per press.
+`retro.py pending` lists the sessions no retro has read yet, minus those the [triage](#triage) judged `skip`, to pick an id from.
 
 ## report
 
@@ -42,8 +42,8 @@ Write every file in English. Talk to the user in the language they use.
    - `created` is now, local time with its offset (`2026-11-14T08:39:00-03:00`); `session` is the full id from the metrics header.
    - One finding per candidate, most severe first, each `status: reviewing`, with `category`, `severity`, `what`, `evidence`, `fix` and `lands_in`: the file, check or tool the fix changes ([where a fix lands](#where-a-fix-lands)).
    - Severity: `high` broke work or will recur every session; `medium` cost time or tokens in this session; `low` friction.
-   - Evidence is one item per moment: `call` (the `#n`) or `at`, which joins the transcript span's date and the line's time in UTC (`2026-11-14T10:32:05Z`).
-   - No candidate at all: write `findings: []` and say so. A retro naming the session is what marks it read and takes it off the band.
+   - Evidence is one item per moment, as in the [shape](#retroyaml).
+   - No candidate at all: write `findings: []` and say so. A retro naming the session is what marks it read.
 
    Run `retro.py validate <folder>` and fix every error.
 5. **Review.** Give the folder's path, then show each finding in this shape, in the user's language:
@@ -77,9 +77,7 @@ Write every file in English. Talk to the user in the language they use.
 
 ## Triage
 
-A SessionEnd hook judges each session as it ends, right after `session-log` writes its file (`SETUP.md` step 7): `retro.py triage --hook` reads the file's path from `sessions.py extract --hook --print-path` and records `worth` or `skip`, with the rules that fired, in `<retros>/triage/<YYYY-MM-DD>-triage.yaml`. A session is `skip` when it is a retro session (it started with `/retro-report`) or below `triage.min_calls`, and `worth` when any rule in `triage.limits` of `config.yaml` reaches its limit. Only sessions of the configured `projects` are judged.
-
-To judge sessions the hook missed, or after changing the limits: `retro.py triage <session.yaml>...` over `session-log`'s files. It prints one verdict per session and replaces each session's earlier entry.
+To judge sessions the SessionEnd hook missed (`SETUP.md` step 7), or after changing the limits: `retro.py triage <session.yaml>...` over `session-log`'s files. It prints one verdict per session and replaces each session's earlier entry.
 
 ## Categories
 
@@ -146,7 +144,7 @@ outcome: >                                 # optional: written when the roadmap 
   When it finished, what changed, what was learned.
 ```
 
-Each evidence item has exactly one of `call` and `at` (with a timezone), and an excerpt of at most 3 lines and 300 characters. `validate` checks that `call` is within the session's calls and `at` between its start and end.
+An evidence excerpt is at most 3 lines and 300 characters.
 
 `status` is written: `reviewing` until the user or a verifier settles it, then `accepted` or `wontfix`. `check` and `retro.md` show an accepted finding by its roadmap: `open` (no feature yet), `planned`, or `fixed` (its feature is done). Only accepted findings count as to do.
 

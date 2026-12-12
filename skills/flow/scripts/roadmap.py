@@ -100,6 +100,9 @@ def validate_roadmap(data, links):
         for key in ("title", "outcome"):
             if not str(milestone.get(key) or "").strip():
                 err("%s needs '%s'" % (mid, key))
+        reason = milestone.get("mergeable_alone")
+        if "mergeable_alone" in milestone and (not isinstance(reason, str) or not reason.strip()):
+            err("%s 'mergeable_alone' must be a non-empty string" % mid)
         for e in list_errors(milestone, ("features",), "roadmap.yaml: %s " % mid):
             err(e)
         features = as_list(milestone.get("features"))
@@ -153,6 +156,16 @@ def roadmap_status(rid, linked):
     """The status of roadmap feature `rid`: its linked feature's status, `planned` while none links it.
     `linked` maps a roadmap id to the status of the feature linking it."""
     return linked[rid] if rid in linked else "planned"
+
+
+def ready(data, links):
+    """The `planned` roadmap features whose blocked_by are all `done`, in file order; a feature of a
+    milestone with no id, which validate_roadmap leaves out of its graph, is never ready."""
+    graph = validate_roadmap(data, links)[2]
+    linked = linked_statuses(links)
+    status = {fid: roadmap_status(fid, linked) for fid in roadmap_features(data)}
+    return [fid for fid, s in status.items() if s == "planned" and fid in graph
+            and all(status.get(d) == "done" for d in graph[fid]["blocked_by"])]
 
 
 def milestone_status(statuses):
@@ -217,7 +230,7 @@ def cmd_roadmap(specs, approve=False):
         print("ERROR: %s does not exist" % roadmap_path(specs))
         return 1
     links = linked_features(specs)
-    errors, warnings, graph = validate_roadmap(data, links)
+    errors, warnings, _ = validate_roadmap(data, links)
     for w in warnings:
         print("WARNING: %s" % w)
     for e in errors:
@@ -243,10 +256,9 @@ def cmd_roadmap(specs, approve=False):
             folder = links.get(fid, [("", "")])[0][0]
             print("  %-9s %-6s %s%s" % (status[fid], fid, features[fid][1].get("title"),
                                         "  [%s]" % folder if folder else ""))
-    ready = [fid for fid in features if status[fid] == "planned"
-             and all(status[d] == "done" for d in graph[fid]["blocked_by"])]
-    if ready:
-        print("Ready to start: " + ", ".join("%s %s" % (f, features[f][1].get("title")) for f in ready))
+    startable = ready(data, links)
+    if startable:
+        print("Ready to start: " + ", ".join("%s %s" % (f, features[f][1].get("title")) for f in startable))
     elif all(s == "done" for s in status.values()):
         print("Roadmap complete.")
     return 0

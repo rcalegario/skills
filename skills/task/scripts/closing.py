@@ -158,8 +158,8 @@ def missing(closed: str, names: tuple[str, ...]) -> list[str]:
 
 
 def write(task: TaskView, follow_ups: list[str]) -> list[str]:
-    """Write closed.md, pending.yaml (the open P-n) and follow-ups.yaml into the task's closed folder;
-    return the paths written. Raises Refused."""
+    """Write closed.md, pending.yaml (the open P-n), follow-ups.yaml and a copy of judge.yaml, when there is
+    one, into the task's closed folder; return the paths written. Raises Refused."""
     root = task.root
     closed = archive.closed_folder(root)
     reasons = [f"{p} is not committed" for p in uncommitted(root)]
@@ -175,7 +175,11 @@ def write(task: TaskView, follow_ups: list[str]) -> list[str]:
     pending, later = os.path.join(closed, "pending.yaml"), os.path.join(closed, "follow-ups.yaml")
     dump(pending, open_pending(task))
     dump(later, follow_up_rows(follow_ups))
-    return [target, pending, later]
+    written = [target, pending, later]
+    verdicts = os.path.join(root, "judge.yaml")
+    if os.path.isfile(verdicts):
+        written.append(shutil.copyfile(verdicts, os.path.join(closed, "judge.yaml")))
+    return written
 
 
 def kept_rows(closed: str) -> list[dict]:
