@@ -17,7 +17,7 @@ A task folder records the facts, decisions, plan and proof behind one piece of w
 | `follow-ups.yaml` | YAML | improvements for later, which the task does not need (`FU-n`); created with the first one |
 | `journal.yaml` | YAML | events in date order (`J-nnn`) |
 | `judge.yaml` | YAML | the judge's verdicts in date order (`JV-nnn`): `date`, `stop`, `target`, `mode`, `model` (the category's, from `autonomy.yaml`), `verdict`, `reason`, `signals`, `notes`, `user_answer` (`agree`, `disagree` or null) and `user_note` (the reason of a disagreement); written only by `task.py judge` and `task.py answer`; its text is the judge's own, so the ids it cites are not checked |
-| `brief.md` | md + YAML header | the consolidated view: today, target, path, open items. Header: `code`, `title`, `date`, and `sources` (one hash per group of files it summarises, see Brief blocks) |
+| `brief.md` | md + YAML header | optional, written on request: the task in one file as of its date (today, target, path, open items). Header: `code`, `title`, `date`, and `sources` (one hash per group of files it summarises, see Brief blocks) |
 | `.specs/` | `/flow` | `roadmap.yaml` and `features/<id>/` with `spec.md` and `feature.yaml` |
 | `repos/<repo>/` | git worktree | the code, on the task's branch; ignored by the home repo and by `status.py` |
 
@@ -61,7 +61,7 @@ Each link is written in one place; `status.py` derives the reverse:
 - Each context file declares an upper-case `code` in its header, and each heading carries the id: `## NOW-7 Firewall today`, `### NOW-7.2 Docker bypasses ufw`.
 - Ids are permanent: a new item takes the next free number; existing ones never move, even when the order looks odd.
 - Cite in plain text, the words that say what the thing is first and the id in parentheses: `the PR lock (D-12)`, `Docker bypasses ufw (NOW-7.2)`, so the reader need not look it up. `status.py` fails on a cited id that does not exist, in any file.
-- `brief.md` cites only what still holds: `status.py` also fails when it cites a `superseded` decision (naming the active end of its `superseded_by` chain), a `dropped` decision, a `dropped` item or a requirement of one. Other files may cite them as history; the brief says it in words.
+- `brief.md` cites only what holds on its date: `task.py consolidate` refuses one that cites an id that does not exist, a `superseded` decision (naming the active end of its `superseded_by` chain), a `dropped` decision, a `dropped` item or a requirement of one. Other files may cite them as history; the brief says it in words. After that date nothing in it fails the checks.
 
 ## Requirements and the decision tree
 
@@ -79,7 +79,7 @@ Every entity with a status shows it in its own file. Nobody types a status: a sc
 
 `acs.yaml` (requirements, items) and `roadmap.yaml` (features, milestones) get theirs from `task.py <task> sync`, which every `task.py` command also runs. After a `/flow` command in a task (a task `verifying`, a check `pass`), run `task.py <task> sync`, so the requirements follow the features.
 
-By hand stay the prose and structure the scripts cannot know: `README.md`, `acs.yaml` (the split into requirements, confirmed with the user), `context/`, the free text of options, consequences and open points inside a decision, and `brief.md` sections. Edit them, then run `status.py`.
+By hand stay the prose and structure the scripts cannot know: `README.md`, `acs.yaml` (the split into requirements, confirmed with the user), `context/`, the free text of options, consequences and open points inside a decision, and the prose of `brief.md` when there is one. Edit them, then run `status.py`.
 
 | Entity | File | Machine | Moved by |
 |---|---|---|---|
@@ -96,7 +96,7 @@ A requirement's status and what it still misses are printed by `status.py` (its 
 
 ## Brief blocks
 
-`task.py consolidate` stamps `date` and `sources` in the brief header. BRIEF-2 and BRIEF-4 each start with a block that every `task.py` command writes between `task:generated` markers: nothing between the markers is edited by hand, and hand prose goes below the block. How the hashes and blocks are built is in `../docs/brief.md`.
+The brief is a snapshot: no step waits on it, and only `task.py consolidate` writes it. The command stamps `date` and `sources` in its header, and `status.py` gives one warning once the sources change after that date. BRIEF-2 and BRIEF-4 each start with a block the command writes between `task:generated` markers: nothing between the markers is edited by hand, and hand prose goes below the block. How the hashes and blocks are built is in `../docs/brief.md`.
 
 ## Decisions
 

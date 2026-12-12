@@ -1,13 +1,13 @@
 ---
 name: task
-description: Drive a piece of work from its acceptance criteria to a draft PR, with decisions in rounds, a brief, a /flow roadmap and review, all kept in a versioned task folder. /task <slug> [decide|consolidate|plan|spike|review|pr|feedback|finish|close|status]
+description: Drive a piece of work from its acceptance criteria to a draft PR, with decisions in rounds, a /flow roadmap and review, and a brief on request, all kept in a versioned task folder. /task <slug> [decide|consolidate|plan|spike|review|pr|feedback|finish|close|status]
 disable-model-invocation: true
 ---
 
 # task
 
 ```
-start ──► decide ──► consolidate ──► plan (/flow) ──► build (/flow) ──► review ──► pr ──► merge ──► finish ──► close
+start ──► decide ──► plan (/flow) ──► build (/flow) ──► review ──► pr ──► merge ──► finish ──► close
             ▲______________ decide is open at every step _____________________________|
                                                  └─ spike: runs before the SPEC of a feature whose decision waits on it
 ```
@@ -27,7 +27,7 @@ The `.md` files (context, `brief.md`, the specs) are for the user to read: where
 | `start` | `steps/start.md` | `/task <slug>` with no folder: create the task |
 | `resume` | `steps/resume.md` | `/task <slug>` with a folder: go to its step |
 | `decide` | `steps/decide.md` | `decide [topic]`: a round of decisions, at any step |
-| `consolidate` | `steps/consolidate.md` | `consolidate [--publish]`: write `brief.md`; `--publish` also shares it as a page |
+| `consolidate` | `steps/consolidate.md` | `consolidate [--publish]`: on request, at any step, write `brief.md`, the task in one file as of that day; `--publish` also shares it as a page |
 | `plan` | `steps/plan.md` | `plan`: the roadmap with `/flow`; ends with the first feature's command |
 | `build` | `steps/plan.md` | each feature with `/flow` BUILD (its `steps/build.md`) |
 | `spike` | `steps/spike.md` | `spike [V-nn]`: run a spike, settle the decision it names |
@@ -59,11 +59,11 @@ The `.md` files (context, `brief.md`, the specs) are for the user to read: where
 | open or close a pending item | `task.py <task> new pending --with who --action A [--refs ...]`, `task.py <task> close P-n [--status done\|dropped] [--link URL]` |
 | record or end a follow-up, an improvement for later that the task does not need | `task.py <task> new follow-up --text T [--refs ...]`, `task.py <task> close FU-n [--status done\|dropped] [--link URL]` (in `follow-ups.yaml`, created with the first one; it never holds the task) |
 | turn an open pending item the task can end without into a follow-up | `task.py <task> defer P-n` (a new `FU-n` takes its action and refs; the `P-n` is dropped with `deferred_to: FU-n`) |
-| stamp the brief | `task.py <task> consolidate` |
+| write the blocks of the brief and stamp its date and sources | `task.py <task> consolidate` (the only command that changes `brief.md`; exit 1 and nothing written when a block has no place or the brief cites an id that no longer holds) |
 | record that every PR or local branch reached its target | `task.py <task> merged` (writes nothing and lists what is not merged yet) |
 | watch open PRs from a Monitor, one line per new comment, failing check or moved base | `watch.py <task> [--pr URL]... [--interval S] [--state FILE]` (every feature `pr:` without `--pr`, every 300 s by default; `--state` keeps each PR's baseline across runs; exits 0 once each PR is merged or closed; started by `steps/feedback.md`) |
 | stop the task without merging, after the user's yes | `task.py <task> abandon --why W` (writes `abandoned` and `abandoned_why` in the README header and drops every open or proposed decision and every pending or failed validation with W) |
-| write the statuses of requirements, items and the roadmap, and the open items of the brief | `task.py <task> sync` |
+| write the statuses of requirements, items and the roadmap | `task.py <task> sync` |
 | list what still keeps a finished task from closing | `close.py <task> check` (exit 1 with one `OPEN:` line each) |
 | show how often the owner agreed with the judge, per category, in this task and every task of the home, the mode flip each category earns and this task's disagreements | `close.py <task> retro` (writes nothing) |
 | show the ignored files a close would archive, their duplicates and what dedup saves | `close.py <task> preview [--exclude G]...` (writes nothing) |

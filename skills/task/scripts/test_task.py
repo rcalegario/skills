@@ -1364,6 +1364,22 @@ def test_only_consolidate_names_the_brief():
     assert texts and not naming, "files naming the brief: %s" % naming
 
 
+def test_texts_offer_the_brief_on_request():
+    router = skill_text("SKILL.md")
+    flow = next(line for line in router.splitlines() if line.startswith("start ──►"))
+    assert "consolidate" not in flow and "decide ──► plan" in flow
+    row = next(line for line in router.splitlines() if line.startswith("| `consolidate` |"))
+    assert "on request" in row and "at any step" in row
+    sync = next(line for line in router.splitlines() if "`task.py <task> sync`" in line)
+    assert "brief" not in sync
+    assert "only on request" in step_text("consolidate") and "When the step is `consolidate`" not in step_text("consolidate")
+    layout = skill_text("reference", "format.md")
+    files_row = next(line for line in layout.splitlines() if line.startswith("| `brief.md` |"))
+    assert "optional" in files_row and "`status.py` also fails" not in layout
+    assert "every `task.py` command writes between" not in layout
+    assert "| `consolidate` |" not in skill_text("docs", "step.md")
+
+
 def test_router_names_next_and_the_plan_row_ends_with_it():
     router = open(os.path.join(SKILL_DIR, "SKILL.md"), encoding="utf-8").read()
     assert "`status.py <task> --next` prints only the command that opens the next session" in router

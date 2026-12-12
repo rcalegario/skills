@@ -50,6 +50,13 @@ def test_command_word_routes_to_its_step(task, capsys, text, line):
     assert route_of(capsys, task, text) == line
 
 
+def test_consolidate_still_opens_its_step(task, capsys):
+    for at_a_brief in (True, False):
+        assert route_of(capsys, task, "consolidate --publish") == "Route: step consolidate - named · read steps/consolidate.md"
+        if at_a_brief:
+            (task / "brief.md").unlink()
+
+
 def test_command_word_counts_only_first(task, capsys):
     assert route_of(capsys, task, "depois a gente faz o plan").startswith("Route: none")
 
