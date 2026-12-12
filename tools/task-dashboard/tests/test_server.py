@@ -65,6 +65,12 @@ def test_the_page_has_no_consolidate_step():
     assert [path for path, text in files if "consolidate" in text] == []
 
 
+def test_only_a_follow_up_is_called_one():
+    files = dict(page_files())
+    assert [path for path, text in files.items() if "Your follow-ups" in text] == []
+    assert "Waiting on you<" in files["static/js/views/task/summary.js"]
+
+
 def test_writes_are_refused(server, home):
     before = sorted(p.name for p in (home / "tasks" / "skills").iterdir())
     for method in ("POST", "PUT", "PATCH", "DELETE"):

@@ -1,7 +1,8 @@
 """detail.py - one task folder read whole, for its own page.
 
-status.py's Task already loads the decisions, validations, features, pending items and journal; this module
-turns them into plain data (dates as text) and adds what status.py does not read: each feature's review.yaml.
+status.py's Task already loads the decisions, validations, features, pending items, follow-ups and journal; this
+module turns them into plain data (dates as text) and adds what status.py does not read: each feature's
+review.yaml.
 """
 import datetime
 import os
@@ -59,5 +60,6 @@ def read(task):
         "validations": entries(task.validations),
         "features": features(task),
         "pending": plain([p for p in task.pending if isinstance(p, dict)]),
+        "follow_ups": plain([f for f in task.follow_ups if isinstance(f, dict)]),
         "journal": plain([n for n in task.journal if isinstance(n, dict)]),
     }
