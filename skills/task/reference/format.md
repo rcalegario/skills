@@ -84,7 +84,7 @@ By hand stay the prose and structure the scripts cannot know: `README.md`, `acs.
 |---|---|---|---|
 | decision | `decisions/D-nn-*.yaml` | `open` (no option chosen) → `proposed` (option recommended, awaiting confirmation) → `decided`; `decided`, `proposed` → `superseded` (with `superseded_by`); `dropped` (the question no longer exists) | `task.py decide`, `supersede` (a decided decision is never decided again: supersede it), `drop` |
 | validation | `validations/V-nn-*.yaml` | `pending` → `passed` \| `failed` (rerun allowed) \| `dropped` (final) | `task.py validate` |
-| pending item | `pending.yaml` | `open` → `done` \| `dropped` (both final) | `task.py close`; in a closed folder, `close.py --close-item` |
+| pending item | `pending.yaml` | `open` → `done` \| `dropped` (both final) | `task.py close`, `task.py defer`; in a closed folder, `close.py --close-item` |
 | follow-up | `follow-ups.yaml` | `open` → `done` \| `dropped` (both final) | `task.py close`; in a closed folder, `close.py --close-item` |
 | requirement | `acs.yaml` | `discovery` → `deciding` → `decided` → `built` → `concluded` (it can move back) | `task.py sync` |
 | item | `acs.yaml` | the lowest status of its requirements, or `dropped` (an `X-n` the user dropped, written by hand) | `task.py sync` |
@@ -123,7 +123,7 @@ A spike is a validation with `decides: [D-nn]`: an experiment, usually on a real
 
 ## Pending
 
-One entry per action with someone else, with `id`, `with`, `action`, `refs`, `status`, `closed` and `link`. `with` names who; `action` what must happen; `refs` the ids behind it. Closing sets `status: done` (or `dropped`) and `closed`. A comment posted on an issue or ticket records its link in `link`.
+One entry per action with someone else, with `id`, `with`, `action`, `refs`, `status`, `closed` and `link`. `with` names who; `action` what must happen; `refs` the ids behind it. Closing sets `status: done` (or `dropped`) and `closed`. A comment posted on an issue or ticket records its link in `link`. One the task can end without is an improvement for later: `task.py defer` turns it into a follow-up and drops it with `deferred_to: FU-n`.
 
 ## Follow-ups
 

@@ -611,6 +611,37 @@ def test_close_refuses_an_unknown_or_closed_follow_up(folder, capsys):
     assert text(folder, "follow-ups.yaml") == before
 
 
+def test_defer_turns_a_pending_item_into_a_follow_up(folder, capsys):
+    run(folder, "new", "follow-up", "--text", "First")
+    run(folder, "new", "pending", "--with", "ana", "--action", "Split the archive", "--refs", "D-01,V-01")
+    run(folder, "new", "pending", "--with", "me", "--action", "Stays")
+    capsys.readouterr()
+    assert run(folder, "defer", "P-1") == 0
+    assert "P-1 dropped, deferred to FU-2" in capsys.readouterr().out
+    deferred, other = load(folder, "pending.yaml")
+    assert (deferred["status"], str(deferred["closed"]), deferred["deferred_to"]) == ("dropped", TODAY, "FU-2")
+    assert deferred["with"] == ["ana"] and other["status"] == "open"
+    assert load(folder, "follow-ups.yaml")[1] == {
+        "id": "FU-2", "text": "Split the archive", "refs": ["D-01", "V-01"], "status": "open", "closed": None}
+
+
+@pytest.mark.parametrize("ident, error", [
+    ("P-9", "P-9 is not defined in pending.yaml"),
+    ("P-1", "P-1 is already done"),
+    ("FU-1", "FU-1 is not a P-n"),
+    ("D-01", "D-01 is not a P-n"),
+])
+def test_defer_refuses_what_is_not_an_open_pending_item(folder, capsys, ident, error):
+    run(folder, "new", "pending", "--with", "ana", "--action", "Ask")
+    run(folder, "close", "P-1")
+    run(folder, "new", "follow-up", "--text", "First")
+    before = text(folder, "pending.yaml"), text(folder, "follow-ups.yaml")
+    capsys.readouterr()
+    assert run(folder, "defer", ident) == 1
+    assert "ERROR: " + error in capsys.readouterr().out
+    assert (text(folder, "pending.yaml"), text(folder, "follow-ups.yaml")) == before
+
+
 def test_close_refuses_an_id_of_another_kind(folder, capsys):
     before = text(folder, "pending.yaml")
     assert run(folder, "close", "D-01") == 1

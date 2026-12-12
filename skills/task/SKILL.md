@@ -58,6 +58,7 @@ The `.md` files (context, `brief.md`, the specs) are for the user to read: where
 | record a run | `task.py <task> validate V-nn --status passed\|failed\|dropped --evidence E [--attach file]` |
 | open or close a pending item | `task.py <task> new pending --with who --action A [--refs ...]`, `task.py <task> close P-n [--status done\|dropped] [--link URL]` |
 | record or end a follow-up, an improvement for later that the task does not need | `task.py <task> new follow-up --text T [--refs ...]`, `task.py <task> close FU-n [--status done\|dropped] [--link URL]` (in `follow-ups.yaml`, created with the first one; it never holds the task) |
+| turn an open pending item the task can end without into a follow-up | `task.py <task> defer P-n` (a new `FU-n` takes its action and refs; the `P-n` is dropped with `deferred_to: FU-n`) |
 | stamp the brief | `task.py <task> consolidate` |
 | record that every PR or local branch reached its target | `task.py <task> merged` (writes nothing and lists what is not merged yet) |
 | watch open PRs from a Monitor, one line per new comment, failing check or moved base | `watch.py <task> [--pr URL]... [--interval S] [--state FILE]` (every feature `pr:` without `--pr`, every 300 s by default; `--state` keeps each PR's baseline across runs; exits 0 once each PR is merged or closed; started by `steps/feedback.md`) |

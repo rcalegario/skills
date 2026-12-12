@@ -15,6 +15,7 @@ Usage:
     python task.py [target] drop D-nn --why TEXT
     python task.py [target] validate V-nn --status passed|failed|dropped [--evidence TEXT] [--attach FILE]
     python task.py [target] close P-n|FU-n [--status done|dropped] [--link URL]
+    python task.py [target] defer P-n
     python task.py [target] consolidate
     python task.py [target] merged
     python task.py [target] abandon --why TEXT
@@ -90,6 +91,7 @@ EDITS = {
     "drop": cmd_drop,
     "validate": commands.cmd_validate,
     "close": commands.cmd_close,
+    "defer": commands.cmd_defer,
     "consolidate": cmd_consolidate,
     "merged": cmd_merged,
     "abandon": commands.cmd_abandon,
@@ -184,6 +186,8 @@ def build_parser():
     cl.add_argument("id")
     cl.add_argument("--status", default="done", choices=("done", "dropped"))
     cl.add_argument("--link")
+    df = add("defer")
+    df.add_argument("id", help="the open P-n that is an improvement for later, not something the task lacks")
     add("consolidate")
     add("merged")
     ab = add("abandon")

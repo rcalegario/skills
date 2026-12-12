@@ -1,4 +1,4 @@
-"""commands.py - the edits of each task.py command: journal, judge, new, decide, supersede, drop, validate, close,
+"""commands.py - the edits of each task.py command: journal, judge, new, decide, supersede, drop, validate, close, defer,
 consolidate, merged, abandon.
 
 Each command edits only the lines it owns (comments and order stay), through the repo's lib/yamledit, and
@@ -143,12 +143,17 @@ def cmd_new_pending(root, a):
 def cmd_new_follow_up(root, a):
     if not a.text.strip():
         raise Refusal("a follow-up needs --text: the improvement, in one sentence")
+    return "%s follow-up" % add_follow_up(root, a.text, split_refs(a.refs))
+
+
+def add_follow_up(root, text, refs):
+    """Append an open follow-up to follow-ups.yaml, created with the first one; returns its id."""
     path = os.path.join(root, ITEM_FILE["FU"])
     items = yamlio.load(path, []) or []
     ident = yamlio.next_id([i.get("id") for i in items if isinstance(i, dict)], "FU")
-    ye.append_item(path, ye.item_lines([("id", ident), ("text", a.text), ("refs", split_refs(a.refs)),
+    ye.append_item(path, ye.item_lines([("id", ident), ("text", text), ("refs", refs),
                                         ("status", "open"), ("closed", None)]), items)
-    return "%s follow-up" % ident
+    return ident
 
 
 def cmd_new_decision(root, a):
@@ -315,28 +320,49 @@ def set_validation(path, state, evidence, attachments):
     ye.edit(path, None, change, lambda d: d.get("status") == state)
 
 
+def open_item(path, ident):
+    """The open entry `ident` of a pending.yaml or follow-ups.yaml; refused when missing or already ended."""
+    name = os.path.basename(path)
+    found = [i for i in yamlio.load(path, []) or [] if isinstance(i, dict) and i.get("id") == ident]
+    if len(found) != 1:
+        raise Refusal("%s is not defined in %s" % (ident, name))
+    if found[0].get("status") in ("done", "dropped"):
+        raise Refusal("%s is already %s" % (ident, found[0]["status"]))
+    return found[0]
+
+
+def end_item(path, ident, state, extra=None):
+    """Set the open entry `ident` to `state` with today's `closed`, then the (key, value) `extra`."""
+    open_item(path, ident)
+    lines = ye.read_lines(path)
+    start, end, indent = ye.item_blocks(lines, "id", ident)[0]
+    fields = [("status", state, None), ("closed", yamlio.today(), "status")]
+    if extra:
+        fields.append((extra[0], ye.scalar(extra[1]), "closed"))
+    for key, value, after in fields:
+        ye.set_key(lines, start, end, indent, key, value, after=after)
+        end = ye.block_end(lines, start, indent - 2)
+    ye.write_lines(path, lines, lambda d: any(i.get("id") == ident and i.get("status") == state for i in d))
+
+
 def cmd_close(root, a):
     """Close item `a.id` in the file its prefix names (ITEM_FILE): status and closed date (and link)."""
     name = ITEM_FILE.get(a.id.split("-")[0])
     if not name:
         raise Refusal("%s is neither a P-n nor an FU-n" % a.id)
-    path = os.path.join(root, name)
-    lines = ye.read_lines(path) if os.path.isfile(path) else []
-    blocks = ye.item_blocks(lines, "id", a.id)
-    if len(blocks) != 1:
-        raise Refusal("%s is not defined in %s" % (a.id, name))
-    start, end, indent = blocks[0]
-    current = next(i for i in yamlio.parse("".join(lines), path) if i.get("id") == a.id).get("status")
-    if current in ("done", "dropped"):
-        raise Refusal("%s is already %s" % (a.id, current))
-    ye.set_key(lines, start, end, indent, "status", a.status)
-    end = ye.block_end(lines, start, indent - 2)
-    ye.set_key(lines, start, end, indent, "closed", yamlio.today(), after="status")
-    if a.link:
-        end = ye.block_end(lines, start, indent - 2)
-        ye.set_key(lines, start, end, indent, "link", ye.scalar(a.link), after="closed")
-    ye.write_lines(path, lines, lambda d: any(i.get("id") == a.id and i.get("status") == a.status for i in d))
+    end_item(os.path.join(root, name), a.id, a.status, ("link", a.link) if a.link else None)
     return "%s %s" % (a.id, a.status)
+
+
+def cmd_defer(root, a):
+    """Turn open pending item `a.id` into a follow-up with its action and refs, and drop it naming the new id."""
+    if not a.id.startswith("P-"):
+        raise Refusal("%s is not a P-n" % a.id)
+    path = os.path.join(root, ITEM_FILE["P"])
+    item = open_item(path, a.id)
+    follow_up = add_follow_up(root, item["action"], item.get("refs") or [])
+    end_item(path, a.id, "dropped", ("deferred_to", follow_up))
+    return "%s dropped, deferred to %s" % (a.id, follow_up)
 
 
 DEFAULT_TARGET = "main"

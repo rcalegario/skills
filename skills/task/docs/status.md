@@ -25,7 +25,7 @@ What each requirement still misses follows its status: `discovery` the missing r
 
 ## Pending items and follow-ups
 
-`checks.py` (`closable`) holds the rules `pending.yaml` and `follow-ups.yaml` share: an entry with no or a duplicated `id`, a status outside `open`, `done` and `dropped`, or an ended one with no `closed` fails. A pending item also needs `with` and `action`, a follow-up its `text`. `task.py close` finds the file by the id's prefix (`commands.ITEM_FILE`, also used by `close.py --close-item`).
+`checks.py` (`closable`) holds the rules `pending.yaml` and `follow-ups.yaml` share: an entry with no or a duplicated `id`, a status outside `open`, `done` and `dropped`, or an ended one with no `closed` fails. A pending item also needs `with` and `action`, a follow-up its `text`. `task.py close` finds the file by the id's prefix (`commands.ITEM_FILE`, also used by `close.py --close-item`). `task.py defer` refuses an item that is not an open `P-n` before it writes, then appends the follow-up with the item's `action` and `refs`, and ends the item as `dropped` with `deferred_to`.
 
 An open follow-up holds nothing: `step.py`, `gates.py` and `close.py check` never read `follow-ups.yaml`. The report lists the open ones under **Follow-ups**, after the Agenda and never in it, and `--json` carries them in `follow_ups`.
 
