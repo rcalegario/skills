@@ -209,6 +209,14 @@ def test_gate_plan_blocks_open_and_warns_proposed(task, capsys):
     assert "D-02 is proposed" in capsys.readouterr().out
 
 
+def test_gate_plan_lists_a_proposed_decision_in_the_roadmap_stop(task, capsys):
+    write(task, "decisions/D-02-name.yaml", "id: D-02\ntitle: N\nstatus: proposed\ndecision: A\nborn_from: [D-01]\n"
+                                            "discuss_with: [me]\nquestion: Q?\n")
+    run(task, "--gate", "plan")
+    warned = [line for line in capsys.readouterr().out.splitlines() if "gate plan: D-02 is proposed" in line]
+    assert len(warned) == 1 and "list it in the roadmap stop" in warned[0] and "BRIEF" not in warned[0]
+
+
 def test_gate_pr_needs_concluded_or_pr_note(task):
     assert run(task, "--gate", "pr") == 1
     write(task, "acs.yaml", ACS.replace('  text: "The build', '  pr_note: |\n    Proven in the E2E.\n  text: "The build'))

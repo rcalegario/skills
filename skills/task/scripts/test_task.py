@@ -1351,6 +1351,26 @@ def test_plan_step_ends_with_the_next_command():
     assert "without starting the first feature's spec" in end
 
 
+def test_plan_step_rereads_before_the_milestones():
+    plan = step_text("plan")
+    gate, reread, roadmap = (numbered_step(plan, n) for n in (1, 2, 3))
+    assert "`status.py --gate plan`" in gate
+    assert "Proposed decisions pass" in gate and "Assumptions of the roadmap stop" in gate
+    assert "active decisions" in reread and "requirements" in reread and "together" in reread
+    assert "`steps/roadmap.md`" in roadmap, "the roadmap is drafted before the reread"
+    milestones = next(line for line in plan.splitlines() if "Milestones come from" in line)
+    assert "active decisions" in milestones and "validations" in milestones and "`roadmap.yaml`" in milestones
+    assert "brief" not in plan.lower()
+
+
+def test_plan_step_shows_conflicts_as_blockers():
+    reread = numbered_step(step_text("plan"), 2)
+    assert "contradict" in reread and "no decision settles" in reread
+    assert "**Blockers** of the roadmap stop" in reread and "no file and no stop of its own" in reread
+    recorded = reread.index("a decision")
+    assert "`task.py supersede`" in reread and recorded < reread.index("before `flow.py roadmap --approve`")
+
+
 def test_pr_step_opens_a_stacked_milestone_pr():
     text = open(os.path.join(SKILL_DIR, "steps", "pr.md"), encoding="utf-8").read()
     head_base = text.split("2. **Head and base.**", 1)[1].split("\n3. ", 1)[0]
