@@ -143,7 +143,8 @@ def test_rubric_proposes_a_follow_up_for_an_improvement() -> None:
     for category in ("spec", "build-ask"):
         rules = [r for r in rules_by_category()[category] if r.lower().lstrip("- ").startswith("an improvement")]
         assert len(rules) == 1, category
-        assert "proposing a follow-up" in rules[0] and "pending item" not in rules[0], category
+        rule = rules[0].split("Source:")[0]  # the source keeps what the owner answered before follow-ups existed
+        assert "proposing a follow-up" in rule and "pending item" not in rule, category
 
 
 def test_close_rubric_passes_the_folder_removal() -> None:
