@@ -77,6 +77,18 @@ def set_key(lines, start, end, indent, key, value, after=None):
     return 1
 
 
+def remove_key(lines, start, end, indent, key):
+    """Remove `key:` and its whole value inside lines[start:end] at the given indent; the lines removed (0 if absent)."""
+    pattern = re.compile(r"^%s%s:(\s|$)" % (" " * indent, re.escape(key)))
+    hits = [i for i in range(start, end) if pattern.match(lines[i])]
+    assert len(hits) <= 1, "key %s appears %d times in the block" % (key, len(hits))
+    if not hits:
+        return 0
+    stop = value_end(lines, hits[0], end, indent)
+    del lines[hits[0]:stop]
+    return stop - hits[0]
+
+
 def set_top(lines, key, value, after=None):
     set_key(lines, 0, len(lines), 0, key, value, after=after)
 

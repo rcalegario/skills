@@ -36,6 +36,21 @@ def test_set_key_replaces_a_block_value_whole(block):
     assert "".join(lines) == "- id: A\n  v: [1, 2, 3]\n\n  # kept\n  w: 3\n- id: B\n"
 
 
+@pytest.mark.parametrize("block, removed", [("  v: 1\n", 1), ("  v:\n    - 1\n    - 2\n", 3), ("  v: |\n    one\n", 2)])
+def test_remove_key_takes_the_key_and_its_value(block, removed):
+    lines = L("- id: A\n  u: 0\n" + block + "  w: 3\n- id: B\n  v: 9\n")
+    assert ye.remove_key(lines, 0, len(lines) - 2, 2, "v") == removed
+    assert "".join(lines) == "- id: A\n  u: 0\n  w: 3\n- id: B\n  v: 9\n"
+
+
+def test_remove_key_last_in_its_block_or_absent():
+    lines = L("- id: A\n  u: 0\n  v: \"x\"\n- id: B\n  v: 9\n")
+    assert ye.remove_key(lines, 0, 3, 2, "v") == 1
+    assert "".join(lines) == "- id: A\n  u: 0\n- id: B\n  v: 9\n"
+    assert ye.remove_key(lines, 0, 2, 2, "v") == 0
+    assert len(lines) == 4
+
+
 def test_set_key_refuses_a_key_written_twice():
     with pytest.raises(AssertionError):
         ye.set_key(L("a: 1\na: 2\n"), 0, 2, 0, "a", "3")
