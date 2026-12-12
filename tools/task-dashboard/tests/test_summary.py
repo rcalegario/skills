@@ -1,5 +1,6 @@
 """summary.py: the step's blockers grouped into the short reason a task row shows."""
 import summary
+from conftest import write
 
 
 def b(ident, kind, state, waiting=False):
@@ -42,13 +43,7 @@ def test_groups_join_in_status_order():
     assert text("build", built) == "F1.1 in review, 2 features planned (F1.2, F1.3)"
 
 
-def test_consolidate_plan_and_finish_phrases():
-    assert text("consolidate", [b("brief.md", "brief", "missing")]) == "no brief"
-    assert text("consolidate", [b("brief.md", "brief", "no-date")]) == "brief has no date"
-    assert text("consolidate", [b("brief.md", "brief", "no-sources")]) == "brief has no sources"
-    assert text("consolidate", [b("decisions", "source", "changed")]) == "brief behind decisions"
-    assert text("consolidate", [b("context", "source", "changed"), b("decisions", "source", "changed")]) \
-        == "brief behind context, decisions"
+def test_plan_and_finish_phrases():
     assert text("plan", [b("roadmap.yaml", "roadmap", "missing")]) == "no roadmap"
     assert text("finish", [b("skills", "repo", "worktree")]) == "worktree skills left"
     assert text("finish", [b("a", "repo", "worktree"), b("b", "repo", "worktree")]) == "2 worktrees left (a, b)"
@@ -62,7 +57,6 @@ def test_merge_phrases_and_verbs():
 
 def test_unknown_kind_falls_back_to_the_reason():
     assert text("build", [b("F1.1-a", "feature", "review"), b("x", "gadget", "odd")], "raw words") == "raw words"
-    assert text("consolidate", [b("brief.md", "brief", "torn")], "raw words") == "raw words"
     assert text("build", [b("F1.1-a", "feature", None)], "raw words") == "raw words"
     assert text("decide", [b("D-01", "decision", None)], "raw words") == "raw words"
     assert text("finish", [], "every feature has a PR; worktrees remain: none listed") \
@@ -140,30 +134,36 @@ def test_decision_spike_item_repo_verbs():
     assert verbs("finish", [b("skills", "repo", "worktree")]) == [("Remove worktree", "skills", "")]
 
 
-def test_brief_and_roadmap_actions():
-    got = acts("consolidate", [b("context", "source", "changed"), b("decisions", "source", "changed", True)])
-    assert got == [{"verb": "Update brief", "id": "brief.md", "short": "brief.md",
-                    "name": "context, decisions changed since brief.md was stamped", "state": "changed",
-                    "waiting": True}]
-    assert verbs("consolidate", [b("acs", "source", "changed")]) \
-        == [("Update brief", "brief.md", "acs changed since brief.md was stamped")]
-    assert verbs("consolidate", [b("brief.md", "brief", "missing")]) == [("Write brief", "brief.md", "brief.md")]
-    assert verbs("consolidate", [b("brief.md", "brief", "no-date")]) == [("Restamp brief", "brief.md", "brief.md")]
-    assert verbs("consolidate", [b("brief.md", "brief", "no-sources")]) \
-        == [("Restamp brief", "brief.md", "brief.md")]
+def test_roadmap_action():
     assert verbs("plan", [b("roadmap.yaml", "roadmap", "missing")]) \
         == [("Plan", "roadmap.yaml", "write the roadmap")]
 
 
+def test_the_brief_is_never_an_action_or_a_reason(home):
+    import state
+    alpha = "tasks/skills/2026-11-12-0900-alpha/"
+    # no brief, then one behind its sources
+    for brief in (None, "---\ndate: 2026-11-12\nsources: {context: x, acs: x, decisions: x}\n---\n# Brief\n"):
+        if brief:
+            write(home, alpha + "brief.md", brief)
+        detail = state.task_detail(str(home), "skills", "2026-11-12-0900-alpha")
+        assert detail["row"]["step"]["step"] == "decide"
+        assert detail["row"]["reason"]["text"] == "D-01 open"
+        assert [(a["verb"], a["id"]) for a in detail["next"]] == [("Decide", "D-01")]
+    # the page has no words of its own for a blocker about the brief
+    assert text("plan", [b("decisions", "source", "changed")], "raw words") == "raw words"
+    assert verbs("plan", [b("brief.md", "brief", "missing")]) == [("Resolve", "brief.md", "")]
+
+
 def test_unknown_blocker_reads_resolve():
     blockers = [b("x", "gadget", "odd"), b("F1.2", "feature", None), b("D-01", "decision", "weird"),
-                b("V-03", "spike", "passed"), b("brief.md", "brief", "torn"), b("skills", "repo", "gone"),
+                b("V-03", "spike", "passed"), b("skills", "repo", "gone"),
                 b("F1.2", "feature", "planned")]
     got = acts("build", blockers)
     assert len(got) == len(blockers)
     assert [(a["verb"], a["id"], a["state"], a["name"]) for a in got[:-1]] == [
         ("Resolve", "x", "odd", ""), ("Resolve", "F1.2", None, ""), ("Resolve", "D-01", "weird", ""),
-        ("Resolve", "V-03", "passed", ""), ("Resolve", "brief.md", "torn", ""), ("Resolve", "skills", "gone", "")]
+        ("Resolve", "V-03", "passed", ""), ("Resolve", "skills", "gone", "")]
     assert got[-1]["verb"] == "Spec"
     # An id the task has no name for still reads, with an empty name.
     assert verbs("decide", [b("D-09", "decision", "open")]) == [("Decide", "D-09", "")]

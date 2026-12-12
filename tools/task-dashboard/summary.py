@@ -23,7 +23,6 @@ KINDS = {
     "repo": Kind("worktrees", "worktree {id} {words}", False, fixed="left"),
     ("repo", "unmerged"): Kind("repos", "{id} {words}", False, fixed="not merged"),
 }
-BRIEF = {"missing": "no brief", "no-date": "brief has no date", "no-sources": "brief has no sources"}
 MAX_IDS = 3
 
 
@@ -69,10 +68,6 @@ def summarize(step):
     kinds = {b.get("kind") for b in blockers}
     if kinds == {"roadmap"}:
         return "no roadmap"
-    if kinds == {"source"}:
-        return "brief behind %s" % ", ".join(b["id"] for b in blockers)
-    if kinds == {"brief"} and len(blockers) == 1:
-        return BRIEF.get(blockers[0].get("state"))
     return grouped(blockers)
 
 
@@ -100,14 +95,9 @@ ACTIONS = {
     "spike": Doing({"pending": "Run spike", "failed": "Rerun spike"}, None),
     "item": Doing({ANY_STATE: "Close"}, None),
     "repo": Doing({"worktree": "Remove worktree", "unmerged": "Merge"}, ""),
-    "brief": Doing({"missing": "Write brief", "no-date": "Restamp brief", "no-sources": "Restamp brief"}, "brief.md"),
     "roadmap": Doing({"missing": "Plan"}, "write the roadmap"),
 }
 UNKNOWN = "Resolve"
-
-
-def make_action(verb, ident, short, name, state, waiting):
-    return {"verb": verb, "id": ident, "short": short, "name": name, "state": state, "waiting": bool(waiting)}
 
 
 def action(blocker, titles, roadmap):
@@ -122,32 +112,16 @@ def action(blocker, titles, roadmap):
         # A feature built from the roadmap reads by its roadmap entry.
         name = titles.get(roadmap.get(ident, ident)) or titles.get(ident) or ""
     short = roadmap.get(ident) or short_id(ident, kind)
-    return make_action(verb, ident, short, name, state, blocker.get("waiting"))
-
-
-def brief_action(sources):
-    """The changed source groups as one action: the brief is updated once for all of them."""
-    name = "%s changed since brief.md was stamped" % ", ".join(str(s["id"]) for s in sources)
-    return make_action("Update brief", "brief.md", "brief.md", name, "changed",
-                       any(s.get("waiting") for s in sources))
+    return {"verb": verb, "id": ident, "short": short, "name": name, "state": state,
+            "waiting": bool(blocker.get("waiting"))}
 
 
 def next_actions(step, titles, roadmap):
     """One action per blocker of the step, in status.py's order ({verb, id, short, name, state, waiting}).
 
     titles maps an id to the task's title for it; roadmap maps a feature folder to its roadmap id.
-    The changed source groups make one action, where the first of them stood.
     """
-    blockers = step.get("blockers") or []
-    sources = [b for b in blockers if b.get("kind") == "source" and b.get("state") == "changed"]
-    out = []
-    for b in blockers:
-        if b in sources:
-            if b is sources[0]:
-                out.append(brief_action(sources))
-            continue
-        out.append(action(b, titles, roadmap))
-    return out
+    return [action(b, titles, roadmap) for b in step.get("blockers") or []]
 
 
 # Check groups: status.py's failures and warnings, one group per kind of message, in plain words.

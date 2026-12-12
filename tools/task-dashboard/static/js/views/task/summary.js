@@ -6,7 +6,7 @@ import {ids} from "./parts.js";
 
 // What each step waits for, as the line under the Next panel's head.
 const STEP_HINT = {
-  decide: "Decisions still open.", consolidate: "The brief no longer matches the task; reread and restamp it.",
+  decide: "Decisions still open.",
   plan: "No roadmap yet.", spike: "A spike blocks a feature.", build: "Next features of the roadmap.",
   review: "Items not concluded and without a pr_note.", pr: "Features without a PR link.",
   merge: "Repos whose PR or branch is not merged yet; then task.py merged.",

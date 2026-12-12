@@ -5,7 +5,7 @@
 import {esc, stepClass} from "../format.js";
 
 // The main line of the chain; spike is a detour from plan to build, drawn above that arrow.
-const LINE = ["decide", "consolidate", "plan", "build", "review", "pr", "merge", "finish", "close"];
+const LINE = ["decide", "plan", "build", "review", "pr", "merge", "finish", "close"];
 const DETOUR = {from: "plan", via: "spike"};
 // Rows without a step, after a divider.
 const EXTRA = ["legacy", "error"];
