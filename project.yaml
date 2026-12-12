@@ -40,6 +40,8 @@ features:
   - acompanhamento-dos-prs-abertos-de-uma-task
   - pr-draft-empilhado-por-milestone
   - estilo-de-resposta-adhd
+  - follow-ups-de-uma-task-separados-das-pendencias
+  - resumo-opcional-da-task-que-nao-trava-etapas
 notes: |
   Repo público rcalegario/skills, licença MIT. skills.yaml é a fonte: own (nome, teste, referências) e installed (repo, caminho, commit fixado); scripts/skills.py valida e gera os créditos.
   lib/ guarda os helpers genéricos (YAML, git, grafos) que as skills compartilham; tools/ guarda ferramentas que não são skills, hoje o task-dashboard, uma página local só de leitura das pastas do /task.
