@@ -136,6 +136,11 @@ def record(task: TaskView, today: datetime.date, restore: str, closed_rel: str) 
     return "\n".join(lines)
 
 
+def open_pending(task: TaskView) -> list[str]:
+    """One line per pending item still open: something the task lacks, so it neither closes nor moves on."""
+    return [f"{p.get('id')} is open" for p in derive.open_entries(task.pending)]
+
+
 def dump(path: str, data: object) -> None:
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         yaml.safe_dump(data, f, sort_keys=False, allow_unicode=True, default_flow_style=None, width=1000)
@@ -147,12 +152,13 @@ def missing(closed: str, names: tuple[str, ...]) -> list[str]:
 
 
 def write(task: TaskView) -> list[str]:
-    """Write closed.md, pending.yaml (the open P-n), follow-ups.yaml (the open FU-n) and a copy of judge.yaml, when there is
+    """Write closed.md, follow-ups.yaml (the open FU-n) and a copy of judge.yaml, when there is
     one, into the task's closed folder; return the paths written. Raises Refused."""
     root = task.root
     closed = archive.closed_folder(root)
     reasons = [f"{p} is not committed" for p in uncommitted(root)]
     reasons += [f"{p} is missing; run archive first" for p in missing(closed, ARCHIVE_FILES)]
+    reasons += open_pending(task)
     target = os.path.join(closed, "closed.md")
     if os.path.exists(target):
         reasons.append(f"{target} exists")
@@ -161,10 +167,9 @@ def write(task: TaskView) -> list[str]:
     text = record(task, datetime.date.today(), gitutil.head_sha(root), closed_relpath(root))
     with open(target, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
-    pending, later = os.path.join(closed, "pending.yaml"), os.path.join(closed, "follow-ups.yaml")
-    dump(pending, derive.open_entries(task.pending))
+    later = os.path.join(closed, "follow-ups.yaml")
     dump(later, derive.open_entries(task.follow_ups))
-    written = [target, pending, later]
+    written = [target, later]
     verdicts = os.path.join(root, "judge.yaml")
     if os.path.isfile(verdicts):
         written.append(shutil.copyfile(verdicts, os.path.join(closed, "judge.yaml")))

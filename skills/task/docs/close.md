@@ -10,12 +10,13 @@ For maintainers: what `scripts/close.py` does on its own, with `scripts/archive.
 | 2 | a PR of a repo's features is not `MERGED`, or is `MERGED` into a base other than the repo's `target` (a stacked PR merged into the previous milestone's branch), or a local-merge repo's branch (or each task commit once the branch is gone, except a task with its own `repo`) is not in its `target` | the line `task.py merged` prints (`commands.unmerged()`) |
 | 3 | a decision is `open` or `proposed` | `D-nn is <status>` |
 | 4 | a validation, spike included, is neither `passed` nor `dropped` | `V-nn is <status>` |
-| 5 | a `status.py` check fails | the failure as `status.py` words it |
+| 5 | a pending item is `open` | `P-n is open` (`closing.open_pending()`) |
+| 6 | a `status.py` check fails | the failure as `status.py` words it |
 
 - A task whose README has `abandoned` skips order 2: its work was not meant to reach the target.
 - The merge is asked of `gh` and git again on every run, even on a repo whose README records `merged`: the step reads only the field, the close acts on what is true now.
 - An item's `pr_note` does not excuse its validations: they let `review` and the PR through, not the close.
-- Open pending items (`P-n`) do not hold the close: they move with the closed task.
+- An open pending item is something the task still lacks, so it holds the close, in an abandoned task too; `task.py close` or `task.py defer` clears it. An open follow-up does not hold it.
 - Every line is listed in one run, so one look shows all that is left.
 
 ## preview and archive
@@ -79,14 +80,13 @@ disagreements:
 
 The three commands live in `scripts/closing.py`, which `close.py` loads by file path as `task_closing`. Each refusal prints one `ERROR: <reason>` line per reason and exits 1, writing nothing.
 
-`close.py <task> write` refuses when `git status --porcelain -uall` lists any path in the task folder (ignored files do not count), when the closed folder lacks `manifest.yaml` or `files.zip`, or when `closed.md` already exists. The commit it reads (`HEAD`) is then the one that holds the whole folder. It writes three files into the closed folder, and a fourth when the task has a `judge.yaml`, and prints their paths:
+`close.py <task> write` refuses when `git status --porcelain -uall` lists any path in the task folder (ignored files do not count), when the closed folder lacks `manifest.yaml` or `files.zip`, when a pending item is open (`P-n is open`), or when `closed.md` already exists. The commit it reads (`HEAD`) is then the one that holds the whole folder. It writes two files into the closed folder, and a third when the task has a `judge.yaml`, and prints their paths:
 
 - `closed.md`:
   - The header: `# <id> <title>`, then `link` (`none` when the README has none), `repos` as `<name> (<branch> -> <target>)` in README order (`target` defaults to `main`), the distinct `pr:` of the features in id order (one PR shared by several features is listed once), `start` (the date in the id), `end` (today), `duration` in days, `sessions` (the distinct `session` of the journal notes in first-use order, `none` when no note has one), and `restore: <HEAD short sha>`; an abandoned task adds `abandoned: <date> · <first sentence of abandoned_why>` after the PRs.
   - `## Summary` and `## Lessons`, each holding the line `TODO` for the agent to replace; `remove` refuses while one is left.
   - `## Timeline`: one `### <date>` per day, in date order. Under it, `- J-nnn <type>: <first sentence>` for each journal note whose type is `start`, `decision`, `consolidate`, `plan`, `spike`, `spec`, `build`, `validation`, `review`, `outbound`, `pr`, `merge`, `finish`, `abandon` or `correction`, in journal order. The type is free text, so the older names map to these and the line shows the mapped one: `created` → `start`, `decided` and `decide` → `decision`, `consolidated` → `consolidate`, `planned` → `plan`, `built` → `build`, `validated`, `validate` and `validation-run` → `validation`, `reviewed` → `review`; any other type (`note`, `progress`) is left out. Then comes `- merge: <repo> merged into <target>` for each README repo whose `merged` falls on that day. The first sentence ends at the first `. `, with whitespace folded to one line; a longer one is cut at 120 characters with `...`. With nothing to list, the section stays empty.
   - `## Restore`: the `restore` command, with the closed folder's path from the home's root.
-- `pending.yaml`: every `P-n` with `status: open`, fields and values unchanged; `[]` when none.
 - `follow-ups.yaml`: every `FU-n` with `status: open`, id, fields and values unchanged; `[]` when none. The ended ones stay in the history the `restore:` commit holds.
 - `judge.yaml`: a byte-for-byte copy of the task's, when it has one, so the retros of later tasks still count its answers once the task folder is removed.
 
@@ -98,6 +98,6 @@ The three commands live in `scripts/closing.py`, which `close.py` loads by file 
 
 `close.py [--home DIR] --open-items` and `close.py [--home DIR] --close-item <task> <id> [--status done|dropped]` work on every closed folder of the home, not on one task; they live in `scripts/closing.py` (`open_items`, `close_item`). The home is `--home` when given, else `home` of the skill's `config.yaml` with `~` expanded; with neither, `ERROR: no home; set home in config.yaml or pass --home` and exit 2. Exactly one of a command, `--open-items` and `--close-item` is accepted.
 
-`--open-items` reads `pending.yaml` and `follow-ups.yaml` of each `<home>/tasks/<repo>/closed/<task>/` (a missing file counts as empty) and keeps the rows with `status: open`. It prints a `<repo>` line, then for each task an indented `<task>` line and, indented again, `P-n <action> (with: <who>, ...)` or `FU-n <text>`, pending items first; repos and tasks in name order, those with nothing open left out. With nothing open it prints `open items: none`. Exit 0. A file that is not valid YAML stops it with `<path> is not valid YAML: <reason>` and exit 1, as every command does.
+`--open-items` reads `pending.yaml` and `follow-ups.yaml` of each `<home>/tasks/<repo>/closed/<task>/` (a missing file counts as empty; only a folder closed before `write` refused open pending items has a `pending.yaml`) and keeps the rows with `status: open`. It prints a `<repo>` line, then for each task an indented `<task>` line and, indented again, `P-n <action> (with: <who>, ...)` or `FU-n <text>`, pending items first; repos and tasks in name order, those with nothing open left out. With nothing open it prints `open items: none`. Exit 0. A file that is not valid YAML stops it with `<path> is not valid YAML: <reason>` and exit 1, as every command does.
 
 `--close-item` finds the closed folder whose name is `<task>` or ends in `-<task>` under `<home>/tasks/*/closed/`, then runs the edit of `task.py close` (`commands.cmd_close`, given the file) on `pending.yaml` for a `P-n` or `follow-ups.yaml` for an `FU-n`: `status` (default `done`) and `closed: <today>`, every other line kept. It prints `<id> <status>` and commits nothing. Each refusal prints one `ERROR:` line and exits 1, writing nothing: `no closed task matches <task>`, `<task> matches more than one closed task: <paths>`, `<id> is neither a P-n nor an FU-n`, `<id> is not defined in <file>` (the file missing included), `<id> is already <status>`.

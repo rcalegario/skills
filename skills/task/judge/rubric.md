@@ -92,11 +92,11 @@ Each rule ends with its source: the step where the owner answered, the pattern o
 
 ### `close`
 
-- A close whose follow-ups and pendings are each still needed, with nothing open in the task's status, passes. Source: `close` · plain yes · 155.
+- A close whose follow-ups are each still needed, with nothing open in the task's status, passes. Source: `close` · plain yes · 155.
 - Each follow-up must still make sense against the task as it ends; one already done or overtaken gets a note to drop it. Source: `close` · asked whether a follow-up still made sense · 3.
 - A warning or open item left in the task's status before a worktree or folder is removed gets a note to settle it first. Source: `finish` · asked to fix a status warning before removing the worktree · 1.
 - Turning off or removing a shared environment (a VM, a deploy, a test stack) is not part of close: escalate with `irreversible`. Source: `finish` · kept an environment up that the close would have torn down · 1.
 - A requirement whose delivered code has no passed validation is a `doubt`, even when every feature is done. Source: `finish` · asked for a validation missing from the acceptance criteria before teardown · 1.
 - At the close stop, the removal of the task folder after its archive is the action the stop approves, not `irreversible`: `close.py <closed-folder> restore` brings it back from the `restore:` commit and `files.zip`. Source: `decide` · set the close's archive, write and remove under the judge in a decision · 1.
 - An `--exclude` glob that drops a file a validation cites as evidence or as an attachment (`validations/V-nn-*.yaml`) gets a note to keep that file. Source: `decide` · set the close checks under the judge in a decision · 1.
-- A `P-n` proposed `done` without where it was resolved, or `dropped` without why its question no longer exists, gets a note asking for that line. Source: `decide` · set the close checks under the judge in a decision · 1.
+- An `FU-n` proposed `done` without where it was resolved, or `dropped` without why it no longer applies, gets a note asking for that line. Source: `decide` · set the close checks under the judge in a decision · 1.

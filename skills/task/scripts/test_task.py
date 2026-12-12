@@ -1410,6 +1410,17 @@ def test_close_step_runs_the_retro_before_the_preview():
         assert needed in step, "the retro step of steps/close.md says nothing of %s" % needed
 
 
+def test_close_step_settles_pending_items_first():
+    steps = open(os.path.join(SKILL_DIR, "steps", "close.md"), encoding="utf-8").read()
+    numbered = [s for s in steps.split("\n") if s[:1].isdigit() and ". " in s[:4]]
+    check, settle = numbered[0], numbered[1]
+    assert "pending item" in check and "move with the closed task" not in steps and "move on their own" not in steps
+    for needed in ("**question**", "current state of the project", "task.py <task> close P-n", "--status dropped", "task.py <task> defer P-n"):
+        assert needed in settle, "steps/close.md does not settle an open P-n with %s" % needed
+    later = [s[:20] for s in numbered[2:] if re.search(r"task\.py <task> (?:close|defer) P-n", s)]
+    assert not later, "a later step of steps/close.md still settles a P-n"
+
+
 def test_close_step_records_follow_ups_before_write():
     steps = open(os.path.join(SKILL_DIR, "steps", "close.md"), encoding="utf-8").read()
     numbered = [s for s in steps.split("\n") if s[:1].isdigit() and ". " in s[:4]]
@@ -1434,12 +1445,10 @@ def test_close_steps_write_before_remove():
     remove_step = numbered[numbered.rindex("\n", 0, run_remove):run_remove]
     assert "no stop of its own" in remove_step and "approved it" in remove_step, \
         "steps/close.md does not run remove on the close stop's approval"
-    p_n, archive = numbered.index("task.py <task> close P-n` lines"), numbered.index("close.py <task> archive")
-    assert p_n < archive, "steps/close.md archives before closing the approved P-n"
     preview_step = numbered[numbered.index("close.py <task> preview"):numbered.index("\n5. ")]
     assert "BRIEF-4" in preview_step and "follow-up" in preview_step, \
         "steps/close.md does not list the proposed follow-ups with the preview"
-    assert "current state of the project" in preview_step and "task.py <task> close P-n" in preview_step, \
+    assert "current state of the project" in preview_step and "task.py <task> close FU-n" in preview_step, \
         "steps/close.md does not check the open items against the project before carrying them on"
     assert "close.py <closed-folder> restore" in steps
     for doc, names in (("docs/close.md", ("<task> write", "<task> remove", "<closed-folder> restore")),

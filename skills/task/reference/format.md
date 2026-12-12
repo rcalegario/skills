@@ -23,7 +23,7 @@ A task folder records the facts, decisions, plan and proof behind one piece of w
 
 ## Closed folder
 
-A closed task leaves `<home>/tasks/<main-repo>/closed/<task>/` in place of its folder, holding `files.zip`, `manifest.yaml`, `closed.md`, `pending.yaml` and `follow-ups.yaml`, plus a copy of `judge.yaml` when the task has one, read by the retro of later tasks (see `../steps/close.md`).
+A closed task leaves `<home>/tasks/<main-repo>/closed/<task>/` in place of its folder, holding `files.zip`, `manifest.yaml`, `closed.md` and `follow-ups.yaml`, plus a copy of `judge.yaml` when the task has one, read by the retro of later tasks (see `../steps/close.md`). A task closes with no pending item open, so only a folder closed before that rule has a `pending.yaml`.
 
 Where each thing goes: **fact** → context; **choice** → decision; **change to the code** → a `/flow` feature; **proof** → validation; **experiment that picks an option** → spike (a validation with `decides`); **what the task still lacks** (an action with someone else) → pending; **improvement for later**, an extra the task can end without → follow-up; **event** (something read, decided, changed) → journal. Cite a fact by what it says in a few words and its id in parentheses; never copy it.
 
@@ -123,7 +123,7 @@ A spike is a validation with `decides: [D-nn]`: an experiment, usually on a real
 
 ## Pending
 
-One entry per action with someone else, with `id`, `with`, `action`, `refs`, `status`, `closed` and `link`. `with` names who; `action` what must happen; `refs` the ids behind it. Closing sets `status: done` (or `dropped`) and `closed`. A comment posted on an issue or ticket records its link in `link`. One the task can end without is an improvement for later: `task.py defer` turns it into a follow-up and drops it with `deferred_to: FU-n`.
+One entry per action with someone else, with `id`, `with`, `action`, `refs`, `status`, `closed` and `link`. `with` names who; `action` what must happen; `refs` the ids behind it. Closing sets `status: done` (or `dropped`) and `closed`. An open one holds the close. A comment posted on an issue or ticket records its link in `link`. One the task can end without is an improvement for later: `task.py defer` turns it into a follow-up and drops it with `deferred_to: FU-n`.
 
 ## Follow-ups
 

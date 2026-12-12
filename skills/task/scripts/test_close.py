@@ -24,7 +24,7 @@ OPEN_PENDING = "- id: P-1\n  with: [team]\n  action: Ask about the follow-up\n  
 
 def closable(tmp_path, monkeypatch, pr_state="MERGED", local_merged=True):
     """A finished task: README repos with merged and no worktree, D-01 decided, V-01 passed, statuses synced,
-    one open pending item. skills merged through PR 1 (answering `pr_state`), app locally through a task commit
+    no open pending item. skills merged through PR 1 (answering `pr_state`), app locally through a task commit
     whose branch is gone (in main when `local_merged`)."""
     git, gh = fakegit.install(monkeypatch), fakegh.install(monkeypatch)
     sha = origin(git, tmp_path / "o-app", merged_into=["main"] if local_merged else [], delete=True)
@@ -34,7 +34,6 @@ def closable(tmp_path, monkeypatch, pr_state="MERGED", local_merged=True):
         repo_entry("app", tmp_path / "o-app", worktree="null", merged="2026-11-20")],
         {"F1.1-a": ("skills", PR % 1, []), "F1.2-b": ("app", None, [sha])})
     write(root, "validations/V-01-published.yaml", PASSED)
-    write(root, "pending.yaml", OPEN_PENDING)
     assert task_run(root, "sync") == 0
     return root, sha
 
@@ -51,7 +50,7 @@ def test_check_clean_task(tmp_path, monkeypatch, capsys):
     root, _ = closable(tmp_path, monkeypatch)
     capsys.readouterr()
     assert check(root) == 0
-    assert capsys.readouterr().out == "close check: nothing open\n"  # the open P-1 does not hold it
+    assert capsys.readouterr().out == "close check: nothing open\n"
 
 
 def test_check_passes_with_an_open_follow_up(tmp_path, monkeypatch, capsys):
@@ -60,6 +59,21 @@ def test_check_passes_with_an_open_follow_up(tmp_path, monkeypatch, capsys):
     capsys.readouterr()
     assert check(root) == 0
     assert capsys.readouterr().out == "close check: nothing open\n"
+
+
+@pytest.mark.parametrize("abandoned", [False, True])
+def test_check_holds_on_an_open_pending_item(tmp_path, monkeypatch, capsys, abandoned):
+    root, _ = closable(tmp_path, monkeypatch)
+    for action in ("Ask", "Done already", "Ask again"):
+        assert task_run(root, "new", "pending", "--with", "team", "--action", action) == 0
+    assert task_run(root, "close", "P-2") == 0
+    if abandoned:
+        assert task_run(root, "abandon", "--why", "Costs more than it saves.") == 0
+    capsys.readouterr()
+    assert check(root) == 1
+    assert open_lines(capsys.readouterr().out) == ["OPEN: P-1 is open", "OPEN: P-3 is open"]
+    assert task_run(root, "defer", "P-1") == 0 and task_run(root, "close", "P-3") == 0
+    assert check(root) == 0
 
 
 def test_check_rechecks_merge_live(tmp_path, monkeypatch, capsys):
@@ -409,10 +423,10 @@ CLOSING_FILES = {
     ".specs/features/F1.1-a/feature.yaml": FILES[".specs/features/F1.1-a/feature.yaml"] + "pr: %s\n" % (PR % 1),
     ".specs/features/F1.2-b/feature.yaml": "id: F1.2-b\ntitle: B\nrepo: skills\nstatus: done\npr: %s\n" % (PR % 2),
     "pending.yaml": (
-        "- id: P-1\n  with: [team]\n  action: Ask about D-02\n  refs: [D-02]\n  status: open\n"
-        "  link: https://example.invalid/c/1\n"
+        "- id: P-1\n  with: [team]\n  action: Ask about D-02\n  refs: [D-02]\n  status: done\n"
+        "  closed: 2026-11-21\n  link: https://example.invalid/c/1\n"
         "- id: P-2\n  with: [me]\n  action: Done already\n  status: done\n  closed: 2026-11-21\n"
-        "- id: P-3\n  with: [ops, team]\n  action: Renew the VM\n  status: open\n"),
+        "- id: P-3\n  with: [ops, team]\n  action: Renew the VM\n  status: dropped\n  closed: 2026-11-22\n"),
 }
 
 
@@ -469,7 +483,8 @@ def test_write_header(archived, capsys):
     capsys.readouterr()
     assert write_record(root) == 0
     assert capsys.readouterr().out.splitlines() == [
-        str(closed_dir(root) / name) for name in ("closed.md", "pending.yaml", "follow-ups.yaml")]
+        str(closed_dir(root) / name) for name in ("closed.md", "follow-ups.yaml")]
+    assert not (closed_dir(root) / "pending.yaml").exists()
     today = datetime.date.today()
     assert closed_md(root).split("\n\n## Summary")[0] == (
         "# 2026-11-20-1000-x X\n\n"
@@ -591,21 +606,16 @@ def closed_yaml(root, name):
     return yaml.safe_load((closed_dir(root) / name).read_text(encoding="utf-8"))
 
 
-def test_write_pending_copies_open_items(archived, capsys):
+def test_write_refuses_an_open_pending_item(archived, capsys):
     root, _ = archived
-    assert write_record(root) == 0
-    assert closed_yaml(root, "pending.yaml") == [
-        {"id": "P-1", "with": ["team"], "action": "Ask about D-02", "refs": ["D-02"], "status": "open",
-         "link": "https://example.invalid/c/1"},
-        {"id": "P-3", "with": ["ops", "team"], "action": "Renew the VM", "status": "open"}]  # P-2 is done
-
-    closed = closed_dir(root)
-    for name in ("closed.md", "pending.yaml", "follow-ups.yaml"):
-        (closed / name).unlink()
-    write(root, "pending.yaml", "- id: P-2\n  with: [me]\n  action: Done\n  status: done\n  closed: 2026-11-21\n")
-    git(root, "commit", "-qam", "no open item")
-    assert write_record(root) == 0
-    assert (closed / "pending.yaml").read_text(encoding="utf-8") == "[]\n"
+    write(root, "pending.yaml", OPEN_PENDING + OPEN_PENDING.replace("P-1", "P-2").replace("status: open", "status: done\n  closed: 2026-11-21")
+          + OPEN_PENDING.replace("P-1", "P-3"))
+    git(root, "commit", "-qam", "open items")
+    before = sorted(p.name for p in closed_dir(root).iterdir())
+    capsys.readouterr()
+    assert write_record(root) == 1
+    assert capsys.readouterr().out.splitlines() == ["ERROR: P-1 is open", "ERROR: P-3 is open"]
+    assert sorted(p.name for p in closed_dir(root).iterdir()) == before
 
 
 OPEN_FOLLOW_UPS = [
@@ -638,6 +648,14 @@ def test_write_takes_no_follow_up_option(archived, capsys):
         write_record(root, "--follow-up", "Split the archive")
     assert exc.value.code == 2 and "--follow-up" in capsys.readouterr().err
     assert not (closed_dir(root) / "closed.md").exists()
+
+
+def test_texts_say_only_older_closed_folders_have_pending_items():
+    def line_with(rel, words):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", rel)
+        return next(line for line in open(path, encoding="utf-8") if words in line)
+    assert "only a folder closed before" in line_with("reference/format.md", "A closed task leaves")
+    assert "only a folder closed before" in line_with("steps/close.md", "of every closed task")
 
 
 def test_no_text_names_the_follow_up_option():

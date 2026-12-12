@@ -152,10 +152,12 @@ def test_close_rubric_passes_the_folder_removal() -> None:
     assert any("removal of the task folder" in r and "not `irreversible`" in r and "restore" in r for r in rules)
 
 
-def test_close_rubric_checks_globs_and_pendings() -> None:
+def test_close_rubric_checks_globs_and_follow_ups() -> None:
     rules = rules_by_category()["close"]
     assert any("`--exclude` glob" in r and "evidence" in r and "attachment" in r and "note" in r for r in rules)
-    assert any("`P-n`" in r and "`done`" in r and "`dropped`" in r and "note" in r for r in rules)
+    assert any("`FU-n`" in r and "`done`" in r and "`dropped`" in r and "note" in r for r in rules)
+    asked = [r.split("Source:")[0] for r in rules]
+    assert not [r for r in asked if "`P-n`" in r or "pending" in r]
 
 
 def test_rubric_covers_every_category() -> None:
