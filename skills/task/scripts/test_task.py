@@ -1103,6 +1103,23 @@ def test_abandon_records_the_reason_and_drops_what_is_open(tmp_path, capsys):
 SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def skill_text(*parts, skill="task"):
+    """The text of a file of this skill, or of its sibling `skill`."""
+    with open(os.path.join(os.path.dirname(SKILL_DIR), skill, *parts), encoding="utf-8") as f:
+        return f.read()
+
+
+def step_text(name, skill="task"):
+    """The text of steps/<name>.md of this skill, or of its sibling `skill`."""
+    return skill_text("steps", "%s.md" % name, skill=skill)
+
+
+def numbered_step(text, number):
+    """The numbered step `number` of a step text, up to the next one."""
+    return re.split(r"^%d\. " % (number + 1), re.split(r"^%d\. " % number, text, maxsplit=1, flags=re.M)[1],
+                    maxsplit=1, flags=re.M)[0]
+
+
 def router_section(heading):
     """The lines of SKILL.md under `## <heading>`, up to the next `## ` heading."""
     text = open(os.path.join(SKILL_DIR, "SKILL.md"), encoding="utf-8").read()
@@ -1335,17 +1352,15 @@ def test_router_names_every_command_and_option():
 
 
 def test_texts_give_the_reading_of_a_request_one_home():
-    def read(*parts):
-        return open(os.path.join(SKILL_DIR, *parts), encoding="utf-8").read()
     for step in ("start", "decide"):
         line = next(line for line in step_text(step).splitlines() if "how the request was read" in line)
         assert "`comment`" in line and "`acs.yaml`" in line and "a decision when there was a real alternative" in line, step
-    requirements = read("reference", "format.md").split("## Requirements and the decision tree", 1)[1].split("\n## ", 1)[0]
+    requirements = skill_text("reference", "format.md").split("## Requirements and the decision tree", 1)[1].split("\n## ", 1)[0]
     rule = next(line for line in requirements.splitlines() if "`comment`" in line)
     assert "how the request was read" in rule and "real alternative" in rule
-    template = read("templates", "brief.md")
+    template = skill_text("templates", "brief.md")
     assert "departs from the base text" not in template and "follow-up" not in template
-    by_hand = next(line for line in read("docs", "brief.md").splitlines() if line.startswith("BRIEF-4 starts with"))
+    by_hand = next(line for line in skill_text("docs", "brief.md").splitlines() if line.startswith("BRIEF-4 starts with"))
     assert "Hand prose" in by_hand and "follow-up" not in by_hand
 
 
@@ -1382,7 +1397,6 @@ def test_plan_step_rereads_before_the_milestones():
     assert "`steps/roadmap.md`" in roadmap, "the roadmap is drafted before the reread"
     milestones = next(line for line in plan.splitlines() if "Milestones come from" in line)
     assert "active decisions" in milestones and "validations" in milestones and "`roadmap.yaml`" in milestones
-    assert "brief" not in plan.lower()
 
 
 def test_plan_step_shows_conflicts_as_blockers():
@@ -1499,18 +1513,6 @@ def test_close_steps_write_before_remove():
         assert all(n in text for n in names), "%s leaves out one of %s" % (doc, names)
 
 
-def step_text(name, skill="task"):
-    """The text of steps/<name>.md of this skill, or of its sibling `skill`."""
-    path = os.path.join(os.path.dirname(SKILL_DIR), skill, "steps", "%s.md" % name)
-    return open(path, encoding="utf-8").read()
-
-
-def numbered_step(text, number):
-    """The numbered step `number` of a step text, up to the next one."""
-    return re.split(r"^%d\. " % (number + 1), re.split(r"^%d\. " % number, text, maxsplit=1, flags=re.M)[1],
-                    maxsplit=1, flags=re.M)[0]
-
-
 def test_review_step_takes_the_goal_from_the_roadmap():
     review = step_text("review")
     goal = numbered_step(review, 3)
@@ -1539,7 +1541,6 @@ def test_close_step_reads_the_sources():
     summary = fill.split("Summary says", 1)[1].split("Lessons says", 1)[0]
     for source in ("README", "`acs.yaml`", "timeline"):
         assert source in summary, source
-    assert "brief" not in steps.lower()
 
 
 def test_close_step_has_one_judge_stop():

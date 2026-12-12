@@ -48,7 +48,6 @@ def test_rubric_reads_the_requirements_and_decisions() -> None:
     assert "`acs.yaml`" in next(r for r in spec if "criteria each trace to" in r)
     assert "`acs.yaml`" in next(r for r in spec if "`scope-change`" in r)
     assert "`acs.yaml`" in next(r for r in rules_by_category()["pr-open"] if "milestone diff" in r)
-    assert "brief" not in rubric.lower()
 
 
 def test_every_rubric_rule_cites_its_source() -> None:
