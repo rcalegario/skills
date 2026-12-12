@@ -62,16 +62,8 @@ sources_digest = task_brief.sources_digest
 OPEN_ITEMS, NOTHING_OPEN = task_brief.OPEN_ITEMS, task_brief.NOTHING_OPEN
 REQUIREMENTS, NO_REQUIREMENTS = task_brief.REQUIREMENTS, task_brief.NO_REQUIREMENTS
 NO_ACTIVE_ROOT = task_derive.NO_ACTIVE_ROOT
-BLOCK_END, BLOCK_START_PREFIX = task_brief.BLOCK_END, task_brief.BLOCK_START_PREFIX
-block_start = task_brief.block_start
-block_span = task_brief.block_span
-unclosed_block = task_brief.unclosed_block
-generated_block = task_brief.generated_block
 open_items_block = task_brief.open_items_block
-one_line = task_brief.one_line
 requirements_block = task_brief.requirements_block
-BLOCKS = task_brief.BLOCKS
-heading_re = task_brief.heading_re
 
 
 class Task:

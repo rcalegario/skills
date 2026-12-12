@@ -4,7 +4,9 @@ For maintainers: what the `task` scripts do on their own. Agents follow `../refe
 
 ## Brief sources
 
-`task.py consolidate` stamps `sources` in the brief header: one 12-hex hash per group, over what a person writes and never over what a script stamps.
+Only `task.py consolidate` writes `brief.md`: it stamps the date and the sources and writes the two blocks below; every other command leaves the file byte for byte as it was. It refuses (exit 1) and writes nothing when a block has no end marker, when a missing block has no heading to go under, or when the brief cites an id that does not exist, a superseded or dropped decision, or a dropped item or a requirement of one. The ids are read once the blocks are written, so what an old block cites refuses nothing.
+
+`consolidate` stamps `sources` in the brief header: one 12-hex hash per group, over what a person writes and never over what a script stamps.
 
 ```yaml
 date: 2026-11-19
@@ -24,7 +26,7 @@ Line endings and the layout of the YAML do not change a hash. A group that diffe
 
 ## Brief requirements
 
-BRIEF-2 starts with a block that every `task.py` command rewrites from `acs.yaml`: each item, in file order, and under it each of its requirements with its root decision, each text on one line (newlines and runs of spaces become one space). Items and requirements that are `dropped` stay out. A root that is `superseded` shows the active end of its `superseded_by` chain, and `(no active root)` when the chain ends in a dropped decision or nowhere. The hand-written target goes below it; nothing between the markers is edited by hand.
+BRIEF-2 starts with a block that `consolidate` writes from `acs.yaml`: each item, in file order, and under it each of its requirements with its root decision, each text on one line (newlines and runs of spaces become one space). Items and requirements that are `dropped` stay out. A root that is `superseded` shows the active end of its `superseded_by` chain, and `(no active root)` when the chain ends in a dropped decision or nowhere. The hand-written target goes below it; nothing between the markers is edited by hand.
 
 ```markdown
 ## BRIEF-2 Target
@@ -37,11 +39,11 @@ BRIEF-2 starts with a block that every `task.py` command rewrites from `acs.yaml
 Where the target departs from the AC text, written by hand.
 ```
 
-With no item or requirement left, the block holds `None: acs.yaml has no requirements.` The markers, and the insertion under a `## BRIEF-2` heading that has none, work as for the open items below. `task.py` leaves a block whose end marker is gone as it is, while it still writes the other block.
+With no item or requirement left, the block holds `None: acs.yaml has no requirements.` The markers, and the insertion under a `## BRIEF-2` heading that has none, work as for the open items below.
 
 ## Brief open items
 
-BRIEF-4 starts with a block that every `task.py` command rewrites from the decisions and `pending.yaml`: the open and proposed decisions and the open pending items, grouped by person like the Agenda of `status.py`. Hand prose (notes the block cannot know) goes below it; nothing between the markers is edited by hand.
+BRIEF-4 starts with a block that `consolidate` writes from the decisions and `pending.yaml`: the open and proposed decisions and the open pending items, grouped by person like the Agenda of `status.py`. Hand prose (notes the block cannot know) goes below it; nothing between the markers is edited by hand.
 
 ```markdown
 ## BRIEF-4 Open items
@@ -54,7 +56,7 @@ BRIEF-4 starts with a block that every `task.py` command rewrites from the decis
 - P-2 (pending) Ask for the vCenter snapshot
 <!-- /task:generated -->
 
-Follow-ups written by hand.
+A note written by hand.
 ```
 
-With nothing open, the block holds `None: no decision is open or proposed and no pending item is open.` A brief with a `## BRIEF-4` heading and no markers gets the block inserted under the heading at the next `task.py` command. Every byte outside the markers stays as written.
+With nothing open, the block holds `None: no decision is open or proposed and no pending item is open.` A brief with a `## BRIEF-4` heading and no markers gets the block inserted under the heading at the next `consolidate`. Every byte outside the markers stays as written.

@@ -27,9 +27,8 @@ which commits the task folder alone in its home once the check passes, titled `d
 (a journal note's own text for `journal`) unless --message gives the title.
 
 `sync` writes the status of every requirement and item (acs.yaml) and of every roadmap feature and milestone
-(.specs/roadmap.yaml) from the rest of the folder, and the generated blocks of brief.md: the requirements
-(BRIEF-2) from acs.yaml and the open items (BRIEF-4) from the decisions and pending.yaml; every other command
-does it after its own edit. None of these is typed by hand.
+(.specs/roadmap.yaml) from the rest of the folder; every other command does it after its own edit. None of
+these is typed by hand. Only `consolidate` writes brief.md: its date, its sources and its generated blocks.
 
 Each command edits only the lines it owns (comments and order stay), then runs the status.py checks and
 exits 1 when the folder has failures. The target resolves as status.py's (../docs/target.md); one that names
@@ -60,8 +59,8 @@ def cmd_sync(loaded):
 
 
 def cmd_consolidate(root, a):
-    """consolidate with status.py's sources digest, looked up at each call (the tests patch it there)."""
-    return commands.cmd_consolidate(root, a, status.sources_digest)
+    """consolidate with a load of the task and status.py's sources digest, looked up at each call (the tests patch it there)."""
+    return commands.cmd_consolidate(root, a, status.Task(root), status.sources_digest)
 
 
 def cmd_merged(root, a):

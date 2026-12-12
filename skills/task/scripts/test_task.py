@@ -11,7 +11,7 @@ import yaml
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import status  # noqa: E402
 import task as task_cli  # noqa: E402
-from test_status import ACS, D01, D02, MAIN_README, V01, open_items, requirements, write  # noqa: E402
+from test_status import ACS, D01, D02, MAIN_README, V01, obsolete_task, open_items, requirements, superseded, write  # noqa: E402
 from lib import fakegh, fakegit  # noqa: E402  (on sys.path through task.py)
 
 TODAY = datetime.date.today().isoformat()
@@ -668,7 +668,6 @@ def test_consolidate_replaces_an_old_sources_map(folder):
     head = yaml.safe_load(text(folder, "brief.md").split("---\n")[1])
     assert head["sources"] == status.sources_digest(str(folder))
     assert head["title"] == "b" and head["code"] == "BRIEF"
-    assert status.Task(str(folder)).step()["reason"] != "brief.md has no sources"
 
 
 def test_consolidate_quotes_a_hash_made_only_of_digits(folder, monkeypatch):
@@ -751,13 +750,71 @@ def test_validate_replaces_attachments_written_as_an_unindented_list(folder):
     assert load(folder, path)["attachments"] == ["new.png"]
 
 
-# ---------------------------------------------------------------- the generated blocks of the brief
+# ---------------------------------------------------------------- the brief consolidate writes
 
-HAND = "---\ncode: BRIEF\ndate: 2026-11-12\n---\n\n# b\n" + requirements(REQUIREMENTS) + "\n## BRIEF-3 Path\n\nSteps.\n\n## BRIEF-4 Open items\n\n- Follow-up by hand.\n"
+HAND = "---\ncode: BRIEF\ndate: 2026-11-12\n---\n\n# b\n" + requirements(REQUIREMENTS) + "\n## BRIEF-3 Path\n\nSteps.\n\n## BRIEF-4 Open items\n\n- A note by hand.\n"
+BARE = HAND.replace(requirements(REQUIREMENTS), "\n## BRIEF-2 Target\n\nWhere it departs, by hand.\n")
 
 
-def block_of(root):
-    return status.generated_block(text(root, "brief.md"), "open-items")
+def raw(root):
+    return (root / "brief.md").read_bytes().decode("utf-8")
+
+
+def body_of(brief):
+    """A brief without its YAML header, which consolidate stamps."""
+    return re.split(r"(?m)^---\r?\n", brief, maxsplit=2)[2]
+
+
+def block_of(root, name="open-items"):
+    """What block `name` holds after a consolidate."""
+    assert run(root, "consolidate") == 0
+    return re.search(r"<!-- task:generated %s -->\n(.*?)\n<!-- /task:generated -->" % name, text(root, "brief.md"), re.S).group(1)
+
+
+def refused(root, capsys, brief):
+    """The errors consolidate prints for this brief, which it leaves as it was, with no note either."""
+    (root / "brief.md").write_bytes(brief.encode("utf-8"))
+    notes = text(root, "journal.yaml")
+    capsys.readouterr()
+    assert run(root, "consolidate", "--note", "Brief written") == 1
+    assert raw(root) == brief and text(root, "journal.yaml") == notes
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "ERROR: brief.md was not written:"
+    return out[1:]
+
+
+@pytest.mark.parametrize("nl", ["\n", "\r\n"])
+def test_consolidate_stamps_and_writes_both_blocks(folder, nl):
+    (folder / "brief.md").write_bytes(BARE.replace("\n", nl).encode("utf-8"))
+    assert run(folder, "consolidate") == 0
+    want = BARE.replace("## BRIEF-2 Target\n\n", "## BRIEF-2 Target\n\n<!-- task:generated requirements -->\n"
+                        "- **AC-1** The build produces a template.\n  - AC-1.1 (D-01) a separate template exists\n"
+                        "<!-- /task:generated -->\n\n")
+    want = want.replace("## BRIEF-4 Open items\n\n", "## BRIEF-4 Open items\n\n<!-- task:generated open-items -->\n"
+                        "None: no decision is open or proposed and no pending item is open.\n<!-- /task:generated -->\n\n")
+    assert body_of(raw(folder)) == body_of(want).replace("\n", nl)
+    head = yaml.safe_load(raw(folder).split("---")[1])
+    assert str(head["date"]) == TODAY and head["sources"] == status.sources_digest(str(folder))
+    before = raw(folder)
+    assert run(folder, "consolidate") == 0
+    assert raw(folder) == before
+
+
+def test_no_other_command_touches_the_brief(folder):
+    old = HAND.replace("a separate template exists", "an older text")
+    (folder / "brief.md").write_bytes(old.encode("utf-8"))
+    for command in (["sync"],
+                    ["journal", "--type", "note", "--text", "x"],
+                    ["new", "pending", "--with", "PO", "--action", "Ask"],
+                    ["new", "follow-up", "--text", "Later"],
+                    ["new", "decision", "lock", "--title", "Lock", "--question", "Which?", "--born-from", "D-01",
+                     "--discuss-with", "me"],
+                    ["decide", "D-02", "--decision", "A lock", "--why", "Simple"],
+                    ["drop", "D-02", "--why", "Gone"],
+                    ["validate", "V-01", "--status", "passed", "--evidence", "Seen"],
+                    ["close", "P-1"]):
+        assert run(folder, *command) == 0, command
+        assert raw(folder) == old, command
 
 
 def test_open_items_block_follows_decisions_and_pending(folder):
@@ -766,135 +823,74 @@ def test_open_items_block_follows_decisions_and_pending(folder):
     assert block_of(folder) == "**PO**\n- P-1 (pending) Ask for the snapshot\n\n**me**\n- P-1 (pending) Ask for the snapshot"
     assert run(folder, "new", "decision", "lock", "--title", "Lock", "--question", "Which?",
                "--born-from", "D-01", "--discuss-with", "me") == 0
-    assert block_of(folder) == ("**PO**\n- P-1 (pending) Ask for the snapshot\n\n"
-                                "**me**\n- D-02 (open) Lock\n- P-1 (pending) Ask for the snapshot")
     assert run(folder, "new", "validation", "lock", "--title", "Lock holds", "--how", "Two clones",
                "--expected", "Second fails", "--decides", "D-02") == 0
-    assert "- D-02 (open) Lock - awaiting spike V-02" in block_of(folder)
-    assert run(folder, "decide", "D-02", "--decision", "A file lock", "--proposed") == 0
-    assert "- D-02 (proposed) Lock - awaiting spike V-02" in block_of(folder)
+    assert block_of(folder) == ("**PO**\n- P-1 (pending) Ask for the snapshot\n\n"
+                                "**me**\n- D-02 (open) Lock - awaiting spike V-02\n- P-1 (pending) Ask for the snapshot")
     assert run(folder, "validate", "V-02", "--status", "passed", "--evidence", "Seen") == 0
     assert run(folder, "decide", "D-02", "--decision", "A file lock", "--why", "Spike V-02") == 0
     assert run(folder, "close", "P-1") == 0
     assert block_of(folder) == status.NOTHING_OPEN
 
 
-def test_open_items_block_is_inserted_under_brief_4(folder):
+def test_requirements_block_follows_acs(folder):
     write(folder, "brief.md", HAND)
-    assert run(folder, "sync") == 0
-    assert text(folder, "brief.md") == HAND.replace(
-        "## BRIEF-4 Open items\n\n",
-        "## BRIEF-4 Open items\n\n<!-- task:generated open-items -->\n%s\n<!-- /task:generated -->\n\n"
-        % status.NOTHING_OPEN)
-    before = text(folder, "brief.md")
-    assert run(folder, "sync") == 0
-    assert text(folder, "brief.md") == before
+    write(folder, "acs.yaml", ACS.replace("a separate template exists", "a template exists"))
+    assert block_of(folder, "requirements") == REQUIREMENTS.replace("a separate template exists", "a template exists")
 
 
-def test_open_items_sync_keeps_the_hand_text_byte_for_byte(folder):
+def test_consolidate_keeps_the_hand_text_byte_for_byte(folder):
     head = HAND.replace("\n", "\r\n").replace("Steps.", "Steps é não.  ") + "\r\n"
     tail = "\r\n\r\nNotes out of scope, no final newline"
     stale = "<!-- task:generated open-items -->\r\n**x**\r\n- D-09 (open) gone\r\n<!-- /task:generated -->"
     (folder / "brief.md").write_bytes((head + stale + tail).encode("utf-8"))
-    assert run(folder, "new", "pending", "--with", "PO", "--action", "Ask") == 0
-    data = (folder / "brief.md").read_bytes().decode("utf-8")
-    assert data.startswith(head) and data.endswith(tail)
-    assert data[len(head):len(data) - len(tail)] == (
-        "<!-- task:generated open-items -->\r\n**PO**\r\n- P-1 (pending) Ask\r\n<!-- /task:generated -->")
+    assert run(folder, "consolidate") == 0
+    assert body_of(raw(folder)) == body_of(head) + (
+        "<!-- task:generated open-items -->\r\n%s\r\n<!-- /task:generated -->" % status.NOTHING_OPEN) + tail
 
 
-def test_open_items_without_brief_4_heading_or_brief(folder):
-    no_heading = HAND.split("## BRIEF-4")[0]
-    write(folder, "brief.md", no_heading)
-    assert run(folder, "sync") == 0
-    assert text(folder, "brief.md") == no_heading
-    (folder / "brief.md").unlink()
-    assert run(folder, "sync") == 0
-    assert not (folder / "brief.md").exists()
-
-
-def test_open_items_block_is_inserted_with_the_brief_line_endings(folder):
-    crlf = HAND.replace("\n", "\r\n")
-    (folder / "brief.md").write_bytes(crlf.encode("utf-8"))
-    assert run(folder, "sync") == 0
-    assert (folder / "brief.md").read_bytes().decode("utf-8") == crlf.replace(
-        "## BRIEF-4 Open items\r\n\r\n",
-        "## BRIEF-4 Open items\r\n\r\n<!-- task:generated open-items -->\r\n%s\r\n<!-- /task:generated -->\r\n\r\n"
-        % status.NOTHING_OPEN)
-
-
-def test_open_items_block_is_inserted_under_a_heading_at_the_end(folder):
+def test_consolidate_writes_under_a_heading_at_the_end(folder):
     head = HAND.split("## BRIEF-4")[0]
     (folder / "brief.md").write_bytes((head + "## BRIEF-4 Open items").encode("utf-8"))
-    assert run(folder, "sync") == 0
-    assert text(folder, "brief.md") == (head + "## BRIEF-4 Open items\n\n<!-- task:generated open-items -->\n%s\n"
-                                        "<!-- /task:generated -->\n" % status.NOTHING_OPEN)
+    assert run(folder, "consolidate") == 0
+    assert body_of(raw(folder)) == body_of(head) + ("## BRIEF-4 Open items\n\n<!-- task:generated open-items -->\n%s\n"
+                                                    "<!-- /task:generated -->\n" % status.NOTHING_OPEN)
 
 
-def test_open_items_markers_on_one_line_are_rewritten(folder):
-    write(folder, "brief.md", HAND.replace("- Follow-up by hand.\n",
+def test_consolidate_rewrites_markers_on_one_line(folder):
+    write(folder, "brief.md", HAND.replace("- A note by hand.\n",
                                            "<!-- task:generated open-items --><!-- /task:generated -->\n"))
-    assert run(folder, "sync") == 0
     assert block_of(folder) == status.NOTHING_OPEN
-    assert text(folder, "brief.md").endswith(
-        "<!-- task:generated open-items -->\n%s\n<!-- /task:generated -->\n" % status.NOTHING_OPEN)
 
 
-def requirements_of(root):
-    return status.generated_block(text(root, "brief.md"), "requirements")
+def test_consolidate_refuses_a_brief_that_cannot_hold_its_blocks(folder, capsys):
+    assert refused(folder, capsys, HAND.split("## BRIEF-4")[0]) == ["- no BRIEF-4 heading to hold the open-items block"]
+    assert refused(folder, capsys, "---\ncode: BRIEF\n---\n\n# b\n") == [
+        "- no BRIEF-2 heading to hold the requirements block", "- no BRIEF-4 heading to hold the open-items block"]
+    unclosed = HAND.replace("<!-- /task:generated -->\n\n## BRIEF-3", "\nBy hand.\n\n## BRIEF-3", 1)
+    assert refused(folder, capsys, unclosed) == ["- block requirements has no end marker"]
 
 
-def test_requirements_block_follows_acs(folder):
-    write(folder, "brief.md", HAND)
-    write(folder, "acs.yaml", ACS + "- id: X-1\n  text: \"Beyond the base text\"\n  requirements:\n"
-          "    - id: X-1.1\n      text: \"kept\"\n      decision: D-01\n      validations: [V-01]\n")
-    assert run(folder, "sync") == 0
-    assert requirements_of(folder) == REQUIREMENTS + "\n- **X-1** Beyond the base text\n  - X-1.1 (D-01) kept"
-    write(folder, "acs.yaml", ACS.replace("a separate template exists", "a template exists"))
-    assert run(folder, "new", "pending", "--with", "PO", "--action", "Ask") == 0
-    assert requirements_of(folder) == REQUIREMENTS.replace("a separate template exists", "a template exists")
+def test_consolidate_refuses_ids_that_no_longer_hold(folder, capsys):
+    obsolete_task(folder)
+    write(folder, "decisions/D-06-to-gone.yaml", superseded("D-06", "D-05"))
+    write(folder, "decisions/D-07-loop.yaml", superseded("D-07", "D-08"))
+    write(folder, "decisions/D-08-loop.yaml", superseded("D-08", "D-07"))
+    write(folder, "acs.yaml", ACS + "- id: X-1\n  text: extra\n  status: dropped\n  requirements:\n"
+          "    - id: X-1.1\n      text: gone\n      decision: D-05\n      validations: [V-01]\n")
+    brief = HAND + "\nSee D-01, D-03, D-04, D-05, D-06, D-07, D-99, X-1, X-1.1, AC-1, AC-1.1, V-01 and BRIEF-3.\n"
+    assert refused(folder, capsys, brief) == [
+        "- cites D-03, superseded by D-04", "- cites D-05, which is dropped",
+        "- cites D-06, superseded by D-05, which is dropped", "- cites D-07, which is superseded",
+        "- cites D-99, which does not exist", "- cites X-1, which is dropped", "- cites X-1.1, whose item X-1 is dropped"]
 
 
-def test_requirements_block_is_inserted_under_brief_2(folder):
-    synced = HAND.replace("## BRIEF-4 Open items\n\n", "## BRIEF-4 Open items\n\n" + open_items(status.NOTHING_OPEN)
-                          .split("\n\n", 1)[1] + "\n")
-    bare = synced.replace(requirements(REQUIREMENTS), "\n## BRIEF-2 Target\n\nWhere it departs, by hand.\n")
-    write(folder, "brief.md", bare)
-    assert run(folder, "sync") == 0
-    assert text(folder, "brief.md") == synced.replace(
-        "<!-- /task:generated -->\n\n## BRIEF-3", "<!-- /task:generated -->\n\nWhere it departs, by hand.\n\n## BRIEF-3", 1)
-    crlf = bare.replace("\n", "\r\n")
-    (folder / "brief.md").write_bytes(crlf.encode("utf-8"))
-    assert run(folder, "sync") == 0
-    data = (folder / "brief.md").read_bytes().decode("utf-8")
-    assert data == crlf.replace("## BRIEF-2 Target\r\n\r\n", "## BRIEF-2 Target\r\n\r\n<!-- task:generated requirements -->\r\n"
-                                + REQUIREMENTS.replace("\n", "\r\n") + "\r\n<!-- /task:generated -->\r\n\r\n")
-
-
-def test_requirements_without_brief_2_heading(folder):
-    no_heading = HAND.replace(requirements(REQUIREMENTS), "").replace("- Follow-up by hand.\n", "")
-    write(folder, "brief.md", no_heading)
-    assert run(folder, "sync") == 0
-    assert requirements_of(folder) is None and "## BRIEF-2" not in text(folder, "brief.md")
-    assert status.generated_block(text(folder, "brief.md"), "open-items") == status.NOTHING_OPEN
-
-
-def test_sync_never_deletes_text_after_a_block_without_its_end_marker(folder):
-    broken = HAND.replace("<!-- /task:generated -->\n\n## BRIEF-3", "\nBy hand.\n\n## BRIEF-3", 1)
-    broken = broken.replace("- Follow-up by hand.\n", open_items(status.NOTHING_OPEN).split("\n\n", 1)[1])
-    write(folder, "brief.md", broken)
-    assert run(folder, "sync") == 0
-    assert text(folder, "brief.md") == broken
-
-
-def test_sync_inserts_both_blocks_into_a_brief_with_neither(folder):
-    bare = HAND.replace(requirements(REQUIREMENTS), "\n## BRIEF-2 Target\n")
-    want = HAND.replace("## BRIEF-4 Open items\n\n", "## BRIEF-4 Open items\n\n" + open_items(status.NOTHING_OPEN)
-                        .split("\n\n", 1)[1] + "\n")
-    for nl in ("\n", "\r\n"):
-        (folder / "brief.md").write_bytes(bare.replace("\n", nl).encode("utf-8"))
-        assert run(folder, "sync") == 0
-        assert (folder / "brief.md").read_bytes().decode("utf-8") == want.replace("\n", nl)
+def test_an_old_block_never_refuses_the_brief(folder):
+    obsolete_task(folder)
+    write(folder, "brief.md", HAND.replace("AC-1.1 (D-01)", "AC-1.1 (D-02)").replace(
+        "- A note by hand.\n", "<!-- task:generated open-items -->\n**me**\n- D-05 (open) Gone\n<!-- /task:generated -->\n"))
+    run(folder, "consolidate")  # its exit code is the folder's: the loose decisions of obsolete_task may fail the checks
+    assert "D-02" not in raw(folder) and "D-05" not in raw(folder)
 
 
 # task.py merged: records when every PR or local branch reached its target.

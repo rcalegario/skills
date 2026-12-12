@@ -256,11 +256,16 @@ def defined_ids(task):
     return ids, codes
 
 
-def check_references(task):
-    defined, codes = defined_ids(task)
+def cited_id_re(codes):
+    """What an id cited in a text looks like: the task's own kinds, and a section of each of these codes."""
     codes = "|".join(sorted(codes))
     pattern = ID_RE if not codes else r"(?:%s|(?:%s)-\d+(?:\.\d+)*)" % (ID_RE, codes)
-    id_re = re.compile(r"\b%s\b" % pattern)
+    return re.compile(r"\b%s\b" % pattern)
+
+
+def check_references(task):
+    defined, codes = defined_ids(task)
+    id_re = cited_id_re(codes)
     for path in task.text_files():
         rel = os.path.relpath(path, task.root).replace("\\", "/")
         if rel in UNCHECKED:
@@ -269,6 +274,14 @@ def check_references(task):
         for ref in sorted(set(id_re.findall(text))):
             if ref not in defined:
                 task.fail("%s: cites %s, which does not exist" % (rel, ref))
+
+
+def dead_citations(task, text):
+    """Each id the text of a brief cites that does not exist or no longer holds, with why: one phrase each."""
+    defined, codes = defined_ids(task)
+    reasons = {ref: obsolete_reason(task, ref) if ref in defined else "which does not exist"
+               for ref in sorted(set(cited_id_re(codes).findall(text)))}
+    return ["cites %s, %s" % (ref, reason) for ref, reason in reasons.items() if reason]
 
 
 def obsolete_reason(task, ref):

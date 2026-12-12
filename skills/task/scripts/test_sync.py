@@ -40,7 +40,7 @@ def test_the_check_sees_what_sync_wrote_without_reading_it(task, monkeypatch, ca
     code = task_cli.main([str(task), "sync"])
     out = capsys.readouterr().out
     assert (task / "acs.yaml").read_text(encoding="utf-8").count("status: proposed") == 0  # sync rewrote the statuses
-    assert (task / "brief.md").read_text(encoding="utf-8") != brief  # and inserted the generated blocks
+    assert (task / "brief.md").read_text(encoding="utf-8") == brief  # which only consolidate writes
     assert "FAIL" not in out and code == 0
     assert reads["acs.yaml"] == 1 and reads["brief.md"] == 1
 

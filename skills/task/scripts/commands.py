@@ -21,6 +21,8 @@ from lib import yamlio  # noqa: E402
 
 verdict = modules.load(os.path.join(HERE, "verdict.py"), "task_verdict")
 autonomy = modules.load(os.path.join(HERE, "autonomy.py"), "task_autonomy")
+brief = modules.load(os.path.join(HERE, "brief.py"), "task_brief")
+checks = modules.load(os.path.join(HERE, "checks.py"), "task_checks")
 
 
 class Refusal(Exception):
@@ -480,21 +482,30 @@ def cmd_abandon(root, a):
     return "abandoned: %s; dropped %s" % (today, ", ".join(dropped) or "nothing")
 
 
-def cmd_consolidate(root, a, sources_digest):
-    """Stamp brief.md's date and the digest of its sources; `sources_digest(root)` is status.py's."""
+def cmd_consolidate(root, a, task, sources_digest):
+    """Write brief.md's generated blocks and stamp its date and the digest of its sources, or refuse and write nothing.
+
+    `task` is a load of the task, `sources_digest(root)` status.py's. The ids are read once the blocks are
+    written, so what an old block cites refuses nothing."""
     path = os.path.join(root, "brief.md")
     if not os.path.isfile(path):
         raise Refusal("brief.md does not exist yet: write it from templates/brief.md first")
-    lines = ye.read_lines(path)
+    raw = task.model.raw(path)
+    nl = "\r\n" if "\r\n" in raw else "\n"
+    lines = raw.splitlines(True)
     close = ye.header_end(lines)
     if close is None:
         raise Refusal("brief.md has no YAML header")
     if close == -1:
         raise Refusal("brief.md header is not closed")
-    head = lines[1:close]
+    head = [line.replace("\r\n", "\n") for line in lines[1:close]]  # ye edits LF lines
     ye.put(head, "date", yamlio.today())
     ye.put(head, "sources", {g: ye.Quoted(h) for g, h in sources_digest(root).items()}, after="date")
-    lines[1:close] = head
+    lines[1:close] = [line.replace("\n", nl) for line in head]
+    text, problems = brief.write_blocks(task, "".join(lines))
+    problems = problems or checks.dead_citations(task, text)
+    if problems:
+        raise Refusal("brief.md was not written:\n%s" % "\n".join("- %s" % p for p in problems))
     with open(path, "w", encoding="utf-8", newline="") as fh:
-        fh.write("".join(lines))
+        fh.write(text)
     return "brief.md date %s, sources stamped" % yamlio.today()
