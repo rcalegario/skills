@@ -186,18 +186,14 @@ def test_checks_grouped_by_kind_failures_first(home):
     failures = ["D-02: decided while spike V-04 has not passed",
                 "context/now.md: cites D-99, which does not exist",
                 "AC-2.1: requirement without a validation",
-                "brief.md: cites D-03, superseded by D-05",
-                "brief.md: cites D-06, which is dropped",
-                "brief.md: block requirements is stale (run `task.py sync`)",
                 "D-07: orphan (not in the tree of any requirement)",
                 "AC-3.1: requirement without a decision",
                 "AC-1.1: status is decided but the decisions, features and validations say built (run `task.py sync`)",
                 "F1.2: roadmap status is planned but the features say approved (run `task.py sync`)",
                 "AC-4: no status (run `task.py sync`)",
-                "brief.md: cites D-98, which does not exist",
+                "journal.yaml: cites D-98, which does not exist",
                 "AC-2.2: requirement without a validation",
-                "D-05: decided while spike V-04, V-05 has not passed",
-                "brief.md: no requirements block (run `task.py sync`)"]
+                "D-05: decided while spike V-04, V-05 has not passed"]
     warnings = ["D-01: decided and needs code, but no feature links it",
                 "V-09: proves no requirement",
                 "D-08: decided and needs code, but no feature links it",
@@ -207,8 +203,6 @@ def test_checks_grouped_by_kind_failures_first(home):
         ("failure", "2 decisions decided before their spike passed", ["D-02", "D-05"]),
         ("failure", "2 references to ids that do not exist", ["D-99", "D-98"]),
         ("failure", "2 requirements with nothing to prove them", ["AC-2.1", "AC-2.2"]),
-        ("failure", "2 superseded or dropped ids cited in brief.md", ["D-03", "D-06"]),
-        ("failure", "brief.md out of sync with the folder", []),
         ("failure", "1 decision outside every requirement's tree", ["D-07"]),
         ("failure", "1 requirement with no decision", ["AC-3.1"]),
         ("failure", "3 statuses out of date", ["AC-1.1", "F1.2", "AC-4"]),
@@ -218,10 +212,20 @@ def test_checks_grouped_by_kind_failures_first(home):
     for g in got:
         assert g["fix"] and g["kind"] and g["messages"]
     assert got[1]["messages"] == ["context/now.md: cites D-99, which does not exist",
-                                  "brief.md: cites D-98, which does not exist"]
-    assert got[7]["fix"] == "Run task.py sync."
+                                  "journal.yaml: cites D-98, which does not exist"]
+    assert got[5]["fix"] == "Run task.py sync."
     assert groups([], ["D-01: decided and needs code, but no feature links it"])[0]["title"] \
         == "1 decision with no feature to build it"
+
+
+def test_an_old_brief_is_one_check():
+    for when in ("snapshot of 2026-11-12", "snapshot with no date"):
+        for since, title in (("; context, decisions changed since", "brief.md is older than its sources"),
+                             ("", "brief.md has no record of its sources")):
+            message = "brief.md: %s%s" % (when, since)
+            [got] = groups([], [message])
+            assert (got["severity"], got["title"], got["messages"]) == ("warning", title, [message])
+            assert got["fix"] == "Run task.py consolidate if you need it current."
 
 
 def test_unknown_message_is_its_own_group():

@@ -1,6 +1,7 @@
 // Docs tab: the task's Markdown files (detail.docs) listed beside the one the hash names (&doc=<path>,
 // README.md without one), rendered by marked with each mermaid block drawn as a diagram. The libraries come from
-// the CDN, pinned, and load once, the first time the tab opens. Raw HTML in a doc shows as text.
+// the CDN, pinned, and load once, the first time the tab opens. Raw HTML in a doc shows as text. An outdated brief
+// says so beside its name and above its text.
 import {esc} from "../../format.js";
 import {fetchDoc} from "../../api.js";
 import {loadScripts} from "../../scripts.js";
@@ -48,15 +49,18 @@ function list(docs, current, L) {
   return [...groups].map(([folder, entries]) => `<div class="docs-group">
       ${folder ? `<div class="k">${esc(folder)}/</div>` : ""}
       <ul class="plain">${entries.map(doc => `<li><a href="${docHref(L, doc.path)}"
-        ${doc.path === current ? `class="on" aria-current="page"` : ""} title="${esc(doc.path)}">${esc(doc.title)}</a></li>`).join("")}</ul>
+        ${doc.path === current ? `class="on" aria-current="page"` : ""} title="${esc(doc.path)}">${esc(doc.title)}</a>${
+          doc.warning ? `<span class="old" title="${esc(doc.warning)}">! outdated</span>` : ""}</li>`).join("")}</ul>
     </div>`).join("");
 }
 
 export function render(d, L) {
   if (!d.docs?.length) return `<p class="empty">This task has no Markdown files.</p>`;
   const current = docPath();
+  // Outside the article, which is kept while its file does not change: a source may change alone.
+  const warning = d.docs.find(doc => doc.path === current)?.warning;
   return `<div class="docs"><nav class="docs-list" aria-label="Docs">${list(d.docs, current, L)}</nav>
-    <article class="md" data-doc><p class="empty">loading ${esc(current)}…</p></article></div>`;
+    <div class="doc">${warning ? `<p class="old">! ${esc(warning)}</p>` : ""}<article class="md" data-doc><p class="empty">loading ${esc(current)}…</p></article></div></div>`;
 }
 
 // Where a relative link of the doc at `from` points, as a path inside the task ("context/now.md"), without its

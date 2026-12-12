@@ -130,6 +130,7 @@ def next_actions(step, titles, roadmap):
 #   one/many the title for one message and for n of them
 #   fix      what to do about it
 Check = collections.namedtuple("Check", "kind pattern one many fix")
+CONSOLIDATE = "Run task.py consolidate if you need it current."
 CHECKS = [
     Check("no-feature", r"(?P<id>\S+): decided and needs code, but no feature links it",
           "1 decision with no feature to build it", "{n} decisions with no feature to build them",
@@ -145,11 +146,10 @@ CHECKS = [
     Check("missing-id", r".+?: cites (?P<id>\S+), which does not exist",
           "1 reference to an id that does not exist", "{n} references to ids that do not exist",
           "Fix or remove the id in that file."),
-    Check("obsolete-id", r"brief\.md: cites (?P<id>\S+), ",
-          "1 superseded or dropped id cited in brief.md", "{n} superseded or dropped ids cited in brief.md",
-          "Cite the decision that replaced it, or remove it, then run task.py consolidate."),
-    Check("stale-block", r"brief\.md: (?:block \S+ is stale|no \S+ block \(run)",
-          "brief.md out of sync with the folder", "brief.md out of sync with the folder", "Run task.py sync."),
+    Check("old-brief", r"brief\.md: snapshot .*changed since$",
+          "brief.md is older than its sources", "brief.md is older than its sources", CONSOLIDATE),
+    Check("unstamped-brief", r"brief\.md: snapshot ",
+          "brief.md has no record of its sources", "brief.md has no record of its sources", CONSOLIDATE),
     Check("orphan", r"(?P<id>\S+): orphan",
           "1 decision outside every requirement's tree", "{n} decisions outside every requirement's tree",
           "Give it born_from, make it a requirement's root, or drop it."),

@@ -273,6 +273,9 @@ details.entry[open] > summary::before { content: "▾"; }
 .docs-group .k { color: var(--muted); font-size: 12px; margin-bottom: 2px; overflow-wrap: anywhere; }
 .docs-list a { display: block; padding: 3px 8px; border-radius: 4px; text-decoration: none; overflow-wrap: anywhere; }
 .docs-list a:hover { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.docs-list .old { display: block; padding: 0 8px 3px; color: var(--warn); font-size: 12px; }
+.doc { min-width: 0; }
+.doc > .old { margin: 0 0 8px; padding: 6px 12px; border: 1px solid var(--warn); border-radius: 8px; color: var(--warn); font-size: 13px; }
 .docs-list a.on { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--text); font-weight: 600; }
 .md { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 24px 20px; min-width: 0; overflow-wrap: anywhere; }
 .md h1, .md h2, .md h3, .md h4 { color: var(--text); text-transform: none; letter-spacing: 0; line-height: 1.3; margin: 20px 0 8px; }
