@@ -698,20 +698,13 @@ def blockers_of(root):
 
 
 def at_build(task):
-    """A task past consolidate and plan, with feature F1.1 building."""
-    stamp(task)
+    """A task past plan, with feature F1.1 building."""
     write(task, ".specs/roadmap.yaml", ROAD.format(m="building", f="building"))
     write(task, ".specs/features/F1.1-template/feature.yaml", (FEATURE + "roadmap: F1.1\nrepo: skills\n").format(status="building"))
     write(task, "README.md", README_WT.format(wt="repos/skills"))
 
 
 def test_step_follows_the_resume_order(task):
-    assert step_of(task) == {"step": "consolidate", "reason": "no brief.md"}
-    assert blockers_of(task) == [("brief.md", "brief", "missing")]
-    write(task, "brief.md", BRIEF.format(date="2026-11-12"))
-    assert step_of(task) == {"step": "consolidate", "reason": "brief.md has no sources"}
-    assert blockers_of(task) == [("brief.md", "brief", "no-sources")]
-    stamp(task)
     assert step_of(task) == {"step": "plan", "reason": "no .specs/roadmap.yaml"}
     assert blockers_of(task) == [("roadmap.yaml", "roadmap", "missing")]
     write(task, "decisions/D-02-name.yaml", D02)
@@ -721,9 +714,6 @@ def test_step_follows_the_resume_order(task):
     write(task, "decisions/D-02-name.yaml", D02.replace("status: open", "status: proposed"))
     write(task, "validations/V-02-spike.yaml", SPIKE)
     write(task, ".specs/roadmap.yaml", ROADMAP)
-    assert step_of(task) == {"step": "consolidate", "reason": "decisions changed after brief.md"}
-    assert blockers_of(task) == [("decisions", "source", "changed")]
-    stamp(task)
     assert step_of(task) == {"step": "spike", "reason": "V-02 blocks F1.2"}
     assert blockers_of(task) == [("V-02", "spike", "pending")]
     write(task, "decisions/D-02-name.yaml", D02.replace("status: open", "status: dropped"))
@@ -753,7 +743,6 @@ def test_step_follows_the_resume_order(task):
 
 def test_step_without_roadmap_follows_the_feature(task):
     """An S feature is made without a roadmap: once a feature.yaml exists, plan no longer holds."""
-    stamp(task)
     write(task, "README.md", README_WT.format(wt="repos/skills"))
     small = FEATURE.replace("F1.1-template", "F1-small") + "repo: skills\n"
     write(task, ".specs/features/F1-small/feature.yaml", small.format(status="building"))
@@ -831,14 +820,12 @@ def test_step_abandoned_goes_to_finish_then_close(task):
 def test_step_skips_decisions_waiting_on_others(task):
     write(task, "decisions/D-02-name.yaml", D02)
     write(task, "acs.yaml", DECIDING)
-    stamp(task)
     write(task, "pending.yaml", "- id: P-1\n  with: [team]\n  action: Pick the prefix\n  refs: [D-02]\n  status: open\n")
     assert step_of(task)["step"] == "plan"
     write(task, "pending.yaml", "- id: P-1\n  with: [team]\n  action: Pick the prefix\n  refs: [D-02]\n  status: done\n")
     assert step_of(task)["step"] == "decide"
     write(task, "decisions/D-02-name.yaml", D02.replace("status: open", "status: proposed"))
     write(task, "validations/V-02-spike.yaml", SPIKE)
-    stamp(task)
     assert step_of(task)["step"] == "plan"
 
 
@@ -859,7 +846,6 @@ def test_blocker_in_open_pending_refs_waits(task):
 
 def test_decision_proposed_to_others_waits(task):
     write(task, "acs.yaml", DECIDING)
-    stamp(task)
     write(task, "decisions/D-02-name.yaml", D02)
     assert waiting_of(task) == {"D-02": False}
     proposed = D02.replace("status: open", "status: proposed")
@@ -886,7 +872,6 @@ def test_item_waits_when_all_it_misses_waits(task):
     # a second validation the user still runs keeps the item the user's
     write(task, "acs.yaml", ACS.replace("validations: [V-01]", "validations: [V-01, V-03]"))
     write(task, "validations/V-03-other.yaml", V01.replace("id: V-01", "id: V-03"))
-    stamp(task)
     assert step_of(task)["step"] == "review"
     assert waiting_of(task) == {"AC-1": False}
     write(task, "pending.yaml", pending_on("V-01", "V-03"))
@@ -895,7 +880,6 @@ def test_item_waits_when_all_it_misses_waits(task):
     write(task, "acs.yaml", ACS)
     write(task, "decisions/D-02-name.yaml", D02)
     write(task, "pending.yaml", pending_on("D-02"))
-    stamp(task)
     assert full_step(task)["blockers"] == [{"id": "AC-1", "kind": "item", "state": "deciding", "waiting": True}]
 
 
@@ -920,7 +904,6 @@ def at_done(task):
 def test_your_turn_by_step(task):
     # decide: a decision proposed to others only is not the user's; an open one is
     write(task, "acs.yaml", DECIDING)
-    stamp(task)
     write(task, "decisions/D-02-name.yaml", D02.replace("status: open", "status: proposed"))
     assert step_of(task)["step"] == "decide" and turn_of(task) is False
     write(task, "decisions/D-02-name.yaml", D02)
@@ -929,7 +912,6 @@ def test_your_turn_by_step(task):
     write(task, "decisions/D-02-name.yaml", D02.replace("status: open", "status: proposed"))
     write(task, "validations/V-02-spike.yaml", SPIKE)
     write(task, ".specs/roadmap.yaml", ROADMAP)
-    stamp(task)
     assert step_of(task)["step"] == "spike" and turn_of(task) is True
     write(task, "pending.yaml", pending_on("V-02"))
     assert turn_of(task) is False
@@ -949,9 +931,6 @@ def test_your_turn_by_step(task):
     assert step_of(task)["step"] == "review" and turn_of(task) is False
     write(task, "pending.yaml", "[]\n")
     assert turn_of(task) is True
-    # consolidate and plan: always the user's
-    write(task, "context/now.md", CONTEXT)
-    assert step_of(task)["step"] == "consolidate" and turn_of(task) is True
 
 
 def test_an_open_follow_up_holds_nothing(task):
@@ -974,7 +953,6 @@ def test_an_open_follow_up_holds_nothing(task):
 
     write(task, "decisions/D-02-name.yaml", D02)
     write(task, "acs.yaml", DECIDING)
-    stamp(task)
     assert same_with_a_follow_up() == "decide"
     write(task, "decisions/D-02-name.yaml", D02.replace("status: open", "status: dropped"))
     write(task, "acs.yaml", ACS)
@@ -1005,11 +983,11 @@ def test_item_with_nothing_to_wait_on_does_not_wait(task):
 
 def test_report_first_line_is_the_step(task, capsys):
     run(task)
-    assert capsys.readouterr().out.splitlines()[0] == "Step: consolidate - no brief.md · read steps/consolidate.md"
+    assert capsys.readouterr().out.splitlines()[0] == "Step: plan - no .specs/roadmap.yaml · read steps/plan.md"
     _, data = json_of(task, capsys)
-    assert data["step"] == {"step": "consolidate", "reason": "no brief.md", "your_turn": True,
-                            "read": "steps/consolidate.md", "flow": None,
-                            "blockers": [{"id": "brief.md", "kind": "brief", "state": "missing", "waiting": False}]}
+    assert data["step"] == {"step": "plan", "reason": "no .specs/roadmap.yaml", "your_turn": True,
+                            "read": "steps/plan.md", "flow": None,
+                            "blockers": [{"id": "roadmap.yaml", "kind": "roadmap", "state": "missing", "waiting": False}]}
 
 
 def test_json_step_has_blockers_and_your_turn(task, capsys):
@@ -1023,11 +1001,7 @@ def test_json_step_has_blockers_and_your_turn(task, capsys):
                             "blockers": [{"id": "F1.1-template", "kind": "feature", "state": "building",
                                           "waiting": False}]}
 
-def test_step_blockers_for_an_undated_brief_and_an_unspecd_feature(task):
-    write(task, "brief.md", BRIEF.format(date="null"))
-    assert step_of(task) == {"step": "consolidate", "reason": "brief.md has no date"}
-    assert blockers_of(task) == [("brief.md", "brief", "no-date")]
-    stamp(task)
+def test_step_blockers_for_an_unspecd_feature(task):
     write(task, ".specs/roadmap.yaml", ROAD.format(m="planned", f="planned"))
     assert step_of(task) == {"step": "build", "reason": "F1.1 is planned"}
     assert blockers_of(task) == [("F1.1", "feature", "planned")]
@@ -1117,50 +1091,89 @@ def test_digest_of_a_task_without_context_is_the_hash_of_nothing(task):
     assert status.sources_digest(str(task))["context"] == status._short_hash({})
 
 
-# ------------------------------------------------------------ step: the brief's sources
+# ------------------------------------------------------------ the brief: one warning, no step, no failure
 
-def test_step_names_the_groups_that_changed(task):
-    write(task, "context/now.md", CONTEXT)
-    stamp(task)
-    assert step_of(task)["step"] == "plan"
-    write(task, "context/now.md", replace_once(CONTEXT, "The build makes it.", "A second build makes it."))
-    assert step_of(task) == {"step": "consolidate", "reason": "context changed after brief.md"}
-    write(task, "acs.yaml", replace_once(ACS, "a separate template exists", "a template exists"))
-    assert step_of(task) == {"step": "consolidate", "reason": "context, acs changed after brief.md"}
-    assert blockers_of(task) == [("context", "source", "changed"), ("acs", "source", "changed")]
-    write(task, "decisions/D-01-source.yaml", replace_once(D01, "- Simplest.", "- Cheapest."))
-    assert step_of(task) == {"step": "consolidate", "reason": "context, acs, decisions changed after brief.md"}
-    write(task, "context/now.md", CONTEXT)
+def brief_warnings(task):
+    return [w for w in loaded(task).warnings if w.startswith("brief.md")]
+
+
+def test_a_decided_task_goes_to_plan_with_or_without_a_brief(demo, capsys):
+    for write_brief in (lambda: None, lambda: stamp(demo), lambda: stamp(demo, acs="not-a-hash")):
+        write_brief()
+        assert step_of(demo) == {"step": "plan", "reason": "no .specs/roadmap.yaml"}
+        assert next_of(demo, capsys) == (0, "/task demo plan\n")
+
+
+def test_the_brief_never_changes_the_step(task):
+    briefs = (lambda: write(task, "brief.md", BRIEF.format(date="null")),
+              lambda: write(task, "brief.md", BRIEF.format(date="2026-11-12")),
+              lambda: stamp(task),
+              lambda: stamp(task, context="old", acs="old", decisions="old"))
+
+    def same_with_any_brief():
+        (task / "brief.md").unlink(missing_ok=True)
+        before = full_step(task)
+        for write_brief in briefs:
+            write_brief()
+            assert full_step(task) == before
+        return before["step"]
+
+    write(task, "decisions/D-02-name.yaml", D02)
+    write(task, "acs.yaml", DECIDING)
+    assert same_with_any_brief() == "decide"
+    write(task, "decisions/D-02-name.yaml", D02.replace("status: open", "status: dropped"))
     write(task, "acs.yaml", ACS)
-    assert step_of(task) == {"step": "consolidate", "reason": "decisions changed after brief.md"}
+    assert same_with_any_brief() == "plan"
+    at_build(task)
+    assert same_with_any_brief() == "build"
+    at_done(task)
+    assert same_with_any_brief() == "close"
+
+
+def test_an_outdated_brief_gives_one_warning(task):
+    write(task, "context/now.md", CONTEXT)
+    assert brief_warnings(task) == []
     stamp(task)
-    assert step_of(task)["step"] == "plan"
-
-
-def test_step_without_a_sources_map_or_group(task):
-    write(task, "brief.md", BRIEF.format(date="2026-11-12"))
-    assert step_of(task) == {"step": "consolidate", "reason": "brief.md has no sources"}
-    write(task, "brief.md", BRIEF.format(date="2026-11-12").replace("---\n\n#", "sources: abc123abc123\n---\n\n#"))
-    assert step_of(task) == {"step": "consolidate", "reason": "brief.md has no sources"}
-    write(task, "brief.md", BRIEF.format(date="2026-11-12").replace("---\n\n#", "sources: {}\n---\n\n#"))
-    assert step_of(task) == {"step": "consolidate", "reason": "brief.md has no sources"}
-    digest = status.sources_digest(str(task))
+    assert brief_warnings(task) == []
+    write(task, "decisions/D-01-source.yaml", replace_once(D01, "date: 2026-11-12", "date: 2026-11-20"))
+    assert brief_warnings(task) == []  # a date a script stamps is no change
+    write(task, "context/now.md", replace_once(CONTEXT, "The build makes it.", "A second build makes it."))
+    assert brief_warnings(task) == ["brief.md: snapshot of 2026-11-12; context changed since"]
+    write(task, "acs.yaml", replace_once(ACS, "a separate template exists", "a template exists"))
+    write(task, "decisions/D-01-source.yaml", replace_once(D01, "- Simplest.", "- Cheapest."))
+    assert brief_warnings(task) == ["brief.md: snapshot of 2026-11-12; context, acs, decisions changed since"]
     stamp(task)
     text = (task / "brief.md").read_text(encoding="utf-8")
-    write(task, "brief.md", text.replace('  acs: "%s"\n' % digest["acs"], ""))
-    assert step_of(task) == {"step": "consolidate", "reason": "acs changed after brief.md"}
-    stamp(task, decisions="not-a-hash")
-    assert step_of(task) == {"step": "consolidate", "reason": "decisions changed after brief.md"}
+    write(task, "brief.md", replace_once(text, '  acs: "%s"\n' % status.sources_digest(str(task))["acs"], ""))
+    assert brief_warnings(task) == ["brief.md: snapshot of 2026-11-12; acs changed since"]
+    stamp(task, date="null", decisions="not-a-hash")
+    assert brief_warnings(task) == ["brief.md: snapshot with no date; decisions changed since"]
 
 
-def test_a_later_decision_date_alone_does_not_decide_the_step(task):
-    stamp(task, date="2026-11-11")
-    assert step_of(task) == {"step": "plan", "reason": "no .specs/roadmap.yaml"}
-    write(task, "decisions/D-01-source.yaml", replace_once(D01, "date: 2026-11-12", "date: 2026-11-20"))
-    assert step_of(task)["step"] == "plan"
+@pytest.mark.parametrize("sources", ["", "sources: abc123abc123\n", "sources: {}\n"])
+def test_an_unstamped_brief_warns_with_its_date(task, sources):
+    for date, warning in (("2026-11-12", "brief.md: snapshot of 2026-11-12"),
+                          ("null", "brief.md: snapshot with no date"),
+                          ("YYYY-MM-DD", "brief.md: snapshot with no date")):
+        write(task, "brief.md", BRIEF.format(date=date).replace("---\n\n#", sources + "---\n\n#"))
+        assert brief_warnings(task) == [warning]
 
 
-# ------------------------------------------------------------ obsolete ids in the brief
+@pytest.mark.parametrize("body", [
+    "\n## BRIEF-1 Today\n",
+    "\n## BRIEF-2 Target\n\nBy hand.\n\n## BRIEF-4 Open items\n",
+    "\n## BRIEF-2 Target\n\n<!-- task:generated requirements -->\nold\n<!-- /task:generated -->\n",
+    "\n## BRIEF-2 Target\n\n<!-- task:generated requirements -->\nold\n\nBy hand.\n",
+    "\nSee D-02, D-05, D-99 and AC-9.9.\n",
+])
+def test_nothing_in_the_brief_fails_the_checks(task, body):
+    obsolete_task(task)
+    assert loaded(task).failures == []
+    write(task, "brief.md", BRIEF.format(date="2026-11-12") + body)
+    assert loaded(task).failures == []
+
+
+# ------------------------------------------------------------ obsolete ids
 
 def superseded(ident, by, born_from="[D-01]"):
     return ("id: %s\ntitle: \"Old\"\nstatus: superseded\nborn_from: %s\nsuperseded_by: %s\n"
@@ -1181,87 +1194,17 @@ def open_items(body):
     return "\n## BRIEF-4 Open items\n\n<!-- task:generated open-items -->\n%s\n<!-- /task:generated -->\n" % body
 
 
-def current_open_items(task):
-    return open_items(status.open_items_block(status.Task(str(task))))
-
-
 def requirements(body):
     return "\n## BRIEF-2 Target\n\n<!-- task:generated requirements -->\n%s\n<!-- /task:generated -->\n" % body
 
 
-def current_requirements(task):
-    return requirements(status.requirements_block(status.Task(str(task))))
-
-
-def brief_citing(task, *ids):
-    write(task, "brief.md", BRIEF.format(date="2026-11-12") + "\nSee %s.\n" % ", ".join(ids)
-          + current_requirements(task) + current_open_items(task))
-
-
-def brief_failures(task):
-    return [f for f in loaded(task).failures if f.startswith("brief.md:")]
-
-
-def test_obsolete_superseded_decision_names_the_active_one(task):
+def test_obsolete_ids_pass(task):
     obsolete_task(task)
-    brief_citing(task, "D-02", "D-03", "D-04")
-    assert brief_failures(task) == ["brief.md: cites D-02, superseded by D-04",
-                                    "brief.md: cites D-03, superseded by D-04"]
-
-
-def test_obsolete_ids_outside_the_brief_pass(task):
-    obsolete_task(task)
-    brief_citing(task, "D-04")
     write(task, "journal.yaml", "- id: J-001\n  date: 2026-11-12\n  type: decision\n  text: D-02 and D-05 went away\n"
           "  refs: [D-02, D-03, D-05]\n")
     write(task, "context/now.md", "---\ncode: NOW\n---\n\n## NOW-1 History\n\nD-02 was superseded; D-05 dropped.\n")
     write(task, "README.md", "# x\n\nOnce D-03.\n")
     assert loaded(task).failures == []
-
-
-def test_obsolete_check_keeps_the_nonexistent_failure(task):
-    obsolete_task(task)
-    brief_citing(task, "D-09")
-    assert brief_failures(task) == ["brief.md: cites D-09, which does not exist"]
-
-
-DROPPED_ITEM = ("\n- id: X-1\n  text: extra\n  status: dropped\n  requirements:\n"
-                "    - id: X-1.1\n      text: gone\n      decision: D-05\n      validations: [V-01]\n")
-
-
-def test_obsolete_dropped_decision_or_item(task):
-    obsolete_task(task)
-    write(task, "acs.yaml", ACS + DROPPED_ITEM)
-    brief_citing(task, "D-05", "X-1", "AC-1")
-    assert brief_failures(task) == ["brief.md: cites D-05, which is dropped",
-                                    "brief.md: cites X-1, which is dropped"]
-
-
-def test_obsolete_requirement_of_a_dropped_item(task):
-    obsolete_task(task)
-    write(task, "acs.yaml", ACS + DROPPED_ITEM)
-    brief_citing(task, "X-1.1", "AC-1.1")
-    assert brief_failures(task) == ["brief.md: cites X-1.1, whose item X-1 is dropped"]
-
-
-def test_obsolete_superseded_names_no_dead_replacement(task):
-    obsolete_task(task)
-    write(task, "decisions/D-06-to-gone.yaml", superseded("D-06", "D-05"))
-    write(task, "decisions/D-07-loop.yaml", superseded("D-07", "D-08"))
-    write(task, "decisions/D-08-loop.yaml", superseded("D-08", "D-07"))
-    write(task, "decisions/D-09-dangling.yaml", superseded("D-09", "D-99"))
-    brief_citing(task, "D-06", "D-07", "D-09")
-    assert brief_failures(task) == ["brief.md: cites D-06, superseded by D-05, which is dropped",
-                                    "brief.md: cites D-07, which is superseded",
-                                    "brief.md: cites D-09, which is superseded"]
-
-
-def test_obsolete_leaves_dropped_validations_and_closed_pending_alone(task):
-    obsolete_task(task)
-    write(task, "validations/V-02-gone.yaml", V01.replace("V-01", "V-02").replace("status: pending", "status: dropped"))
-    write(task, "pending.yaml", "- id: P-1\n  with: [PO]\n  action: Ask\n  status: done\n  closed: 2026-11-12\n")
-    brief_citing(task, "V-02", "P-1")
-    assert brief_failures(task) == []
 
 
 # ------------------------------------------------------------ the open-items block of the brief
@@ -1292,46 +1235,11 @@ def test_open_items_block_groups_by_person(task):
 def test_open_items_block_when_nothing_is_open(task):
     assert status.open_items_block(status.Task(str(task))) == \
         "None: no decision is open or proposed and no pending item is open."
-    write(task, "brief.md", BRIEF.format(date="2026-11-12") + current_requirements(task) + open_items(
-        "None: no decision is open or proposed and no pending item is open."))
-    assert brief_failures(task) == []
-
-
-def test_open_items_block_stale_or_missing_fails(task):
-    write(task, "brief.md", BRIEF.format(date="2026-11-12") + current_requirements(task)
-          + "\n## BRIEF-4 Open items\n\nBy hand.\n")
-    assert brief_failures(task) == ["brief.md: no open-items block (run `task.py sync`)"]
-    brief_citing(task)
-    assert brief_failures(task) == []
-    busy_task(task)
-    assert brief_failures(task) == ["brief.md: block open-items is stale (run `task.py sync`)"]
-    brief_citing(task)
-    assert brief_failures(task) == []
-
-
-def test_open_items_block_is_read_across_line_endings(task):
-    busy_task(task)
-    brief = BRIEF.format(date="2026-11-12") + current_requirements(task) + current_open_items(task)
-    (task / "brief.md").write_bytes(brief.replace("\n", "\r\n").encode("utf-8"))
-    assert brief_failures(task) == []
-
-
-def test_open_items_without_brief_4_heading_fails(task):
-    write(task, "brief.md", BRIEF.format(date="2026-11-12") + current_requirements(task) + "\n## BRIEF-3 Path\n")
-    assert brief_failures(task) == ["brief.md: no BRIEF-4 heading to hold the open-items block"]
-    (task / "brief.md").unlink()
-    assert brief_failures(task) == []
 
 
 def test_open_items_block_lists_a_pending_item_with_nobody_named(task):
     write(task, "pending.yaml", "- id: P-1\n  with: []\n  action: Ask\n  status: open\n")
     assert status.open_items_block(status.Task(str(task))) == "**(nobody named)**\n- P-1 (pending) Ask"
-
-
-def test_open_items_markers_on_one_line_are_a_stale_block(task):
-    write(task, "brief.md", BRIEF.format(date="2026-11-12") + current_requirements(task)
-          + "\n## BRIEF-4 Open items\n\n<!-- task:generated open-items --><!-- /task:generated -->\n")
-    assert brief_failures(task) == ["brief.md: block open-items is stale (run `task.py sync`)"]
 
 
 ACS_TWO = ACS + """\
@@ -1389,29 +1297,6 @@ def test_requirements_block_when_acs_is_empty(task):
     assert status.requirements_block(status.Task(str(task))) == "None: acs.yaml has no requirements."
     write(task, "acs.yaml", "- id: X-2" + ACS_TWO.split("- id: X-2")[1])
     assert status.requirements_block(status.Task(str(task))) == "None: acs.yaml has no requirements."
-
-
-def test_requirements_block_stale_or_missing_fails(task):
-    write(task, "brief.md", BRIEF.format(date="2026-11-12") + "\n## BRIEF-2 Target\n\nBy hand.\n"
-          + current_open_items(task))
-    assert brief_failures(task) == ["brief.md: no requirements block (run `task.py sync`)"]
-    brief_citing(task)
-    assert brief_failures(task) == []
-    write(task, "acs.yaml", ACS.replace("a separate template exists", "a template exists"))
-    assert brief_failures(task) == ["brief.md: block requirements is stale (run `task.py sync`)"]
-    brief_citing(task)
-    assert brief_failures(task) == []
-
-
-def test_requirements_without_brief_2_heading_fails(task):
-    write(task, "brief.md", BRIEF.format(date="2026-11-12") + current_open_items(task))
-    assert brief_failures(task) == ["brief.md: no BRIEF-2 heading to hold the requirements block"]
-
-
-def test_requirements_block_without_its_end_marker_fails(task):
-    write(task, "brief.md", BRIEF.format(date="2026-11-12")
-          + "\n## BRIEF-2 Target\n\n<!-- task:generated requirements -->\nold\n\nBy hand.\n" + current_open_items(task))
-    assert brief_failures(task) == ["brief.md: block requirements has no end marker (fix it by hand)"]
 
 
 def test_requirements_block_with_a_list_as_decision(task):
@@ -1531,9 +1416,6 @@ def plan_features(root, f11="planned", f12="planned", f21="planned", stale=False
     for mid in mergeable:
         road = road.replace("  - id: %s\n" % mid, "  - id: %s\n    mergeable_alone: \"additive\"\n" % mid)
     write(root, ".specs/roadmap.yaml", road)
-    stamp(root)
-    with open(root / "brief.md", "a", encoding="utf-8") as brief:
-        brief.write(current_requirements(root) + current_open_items(root))
 
 
 def next_of(root, capsys):
@@ -1561,7 +1443,7 @@ def test_next_names_the_first_ready_feature(demo, capsys):
 
 
 def test_next_names_the_step_when_not_building(demo, capsys):
-    assert next_of(demo, capsys) == (0, "/task demo consolidate\n")
+    assert next_of(demo, capsys) == (0, "/task demo plan\n")
     plan_features(demo, f11="done", f12="done", f21="done")
     assert next_of(demo, capsys) == (0, "/task demo review\n")
 

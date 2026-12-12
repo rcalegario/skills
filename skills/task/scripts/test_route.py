@@ -8,7 +8,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import status  # noqa: E402
 
-STEP = "read steps/consolidate.md"
+STEP = "read steps/plan.md, then /flow steps/build.md"
 
 
 def run(capsys, task, *argv):
@@ -24,10 +24,10 @@ def route_of(capsys, task, text):
 
 def test_text_prints_route_line_and_json(task, capsys):
     _, out = run(capsys, task, "--text", "continuar")
-    assert out[0].startswith("Step: consolidate - ")
+    assert out[0].startswith("Step: build - ")
     assert out[1] == "Route: continue - continue words · " + STEP
     _, out = run(capsys, task, "--json", "--text", "continuar")
-    assert json.loads("\n".join(out))["route"] == {"route": "continue", "why": "continue words", "read": "steps/consolidate.md"}
+    assert json.loads("\n".join(out))["route"] == {"route": "continue", "why": "continue words", "read": "steps/plan.md"}
 
 
 def test_no_text_prints_no_route(task, capsys):

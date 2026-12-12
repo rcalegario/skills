@@ -803,12 +803,11 @@ def test_open_items_sync_keeps_the_hand_text_byte_for_byte(folder):
         "<!-- task:generated open-items -->\r\n**PO**\r\n- P-1 (pending) Ask\r\n<!-- /task:generated -->")
 
 
-def test_open_items_without_brief_4_heading_or_brief(folder, capsys):
+def test_open_items_without_brief_4_heading_or_brief(folder):
     no_heading = HAND.split("## BRIEF-4")[0]
     write(folder, "brief.md", no_heading)
-    assert run(folder, "sync") == 1
+    assert run(folder, "sync") == 0
     assert text(folder, "brief.md") == no_heading
-    assert "FAIL: brief.md: no BRIEF-4 heading to hold the open-items block" in capsys.readouterr().out
     (folder / "brief.md").unlink()
     assert run(folder, "sync") == 0
     assert not (folder / "brief.md").exists()
@@ -872,22 +871,20 @@ def test_requirements_block_is_inserted_under_brief_2(folder):
                                 + REQUIREMENTS.replace("\n", "\r\n") + "\r\n<!-- /task:generated -->\r\n\r\n")
 
 
-def test_requirements_without_brief_2_heading(folder, capsys):
+def test_requirements_without_brief_2_heading(folder):
     no_heading = HAND.replace(requirements(REQUIREMENTS), "").replace("- Follow-up by hand.\n", "")
     write(folder, "brief.md", no_heading)
-    assert run(folder, "sync") == 1
+    assert run(folder, "sync") == 0
     assert requirements_of(folder) is None and "## BRIEF-2" not in text(folder, "brief.md")
     assert status.generated_block(text(folder, "brief.md"), "open-items") == status.NOTHING_OPEN
-    assert "FAIL: brief.md: no BRIEF-2 heading to hold the requirements block" in capsys.readouterr().out
 
 
-def test_sync_never_deletes_text_after_a_block_without_its_end_marker(folder, capsys):
+def test_sync_never_deletes_text_after_a_block_without_its_end_marker(folder):
     broken = HAND.replace("<!-- /task:generated -->\n\n## BRIEF-3", "\nBy hand.\n\n## BRIEF-3", 1)
     broken = broken.replace("- Follow-up by hand.\n", open_items(status.NOTHING_OPEN).split("\n\n", 1)[1])
     write(folder, "brief.md", broken)
-    assert run(folder, "sync") == 1
+    assert run(folder, "sync") == 0
     assert text(folder, "brief.md") == broken
-    assert "FAIL: brief.md: block requirements has no end marker (fix it by hand)" in capsys.readouterr().out
 
 
 def test_sync_inserts_both_blocks_into_a_brief_with_neither(folder):

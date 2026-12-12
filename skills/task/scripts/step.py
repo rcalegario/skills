@@ -6,7 +6,6 @@ not leave silent: the review step and the pr gate (gates.py) both read it. Loade
 its file path as `task_step`.
 """
 import os
-import re
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -15,14 +14,14 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", ".."))
 from lib import modules  # noqa: E402
 from lib.yamlio import as_list  # noqa: E402
 
-task_brief = modules.load(os.path.join(HERE, "brief.py"), "task_brief")
 task_derive = modules.load(os.path.join(HERE, "derive.py"), "task_derive")
 flow_roadmap = modules.load(os.path.join(HERE, "..", "..", "flow", "scripts", "roadmap.py"), "flow_roadmap")
 
 # Steps whose next action is always the user's, whoever its blockers wait on (docs/step.md).
-ALWAYS_YOURS = ("consolidate", "plan", "build", "pr", "finish", "close")
+ALWAYS_YOURS = ("plan", "build", "pr", "finish", "close")
 
-# The file each step reads, relative to this skill; FLOW_FILES relative to the flow skill.
+# The file each step reads, relative to this skill; FLOW_FILES relative to the flow skill. step() never answers
+# consolidate: it runs only when the user names it.
 STEP_FILES = {
     "decide": "steps/decide.md", "consolidate": "steps/consolidate.md", "plan": "steps/plan.md",
     "spike": "steps/spike.md", "build": "steps/plan.md", "review": "steps/review.md", "pr": "steps/pr.md",
@@ -141,20 +140,6 @@ def step(task):
                  if dec.get("status") in ("open", "proposed") and not task.spikes_of(d) and d not in in_pending]
     if undecided:
         return at("decide", undecided, each(undecided, "%s is %s"))
-
-    if not os.path.isfile(task.path("brief.md")):
-        return at("consolidate", [blocker("brief.md", "brief", "missing")], "no brief.md")
-    stamped = task.model.frontmatter(task.path("brief.md"))
-    brief_date = stamped.get("date")
-    if not brief_date or not re.match(r"\d{4}-\d{2}-\d{2}$", str(brief_date)):
-        return at("consolidate", [blocker("brief.md", "brief", "no-date")], "brief.md has no date")
-    sources = stamped.get("sources")
-    if not isinstance(sources, dict) or not sources:
-        return at("consolidate", [blocker("brief.md", "brief", "no-sources")], "brief.md has no sources")
-    current = task_brief.sources_digest(task.model)
-    changed = [blocker(g, "source", "changed") for g in task_brief.SOURCE_GROUPS if str(sources.get(g)) != current[g]]
-    if changed:
-        return at("consolidate", changed, "%s changed after brief.md" % ", ".join(b["id"] for b in changed))
 
     if not os.path.isfile(task.path(".specs", "roadmap.yaml")) and not task.features:  # an S feature has no roadmap
         return at("plan", [blocker("roadmap.yaml", "roadmap", "missing")], "no .specs/roadmap.yaml")

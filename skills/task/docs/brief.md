@@ -20,7 +20,7 @@ sources:
 | `acs` | per item and requirement: `id`, `text`, `decision`, `validations`, and whether an item is `dropped`; never a derived `status` |
 | `decisions` | per decision: `id`, `title`, `status`, `question`, `decision`, `why`, `consequences` and each option's `name` and `status`; never `date` |
 
-Line endings and the layout of the YAML do not change a hash. A group that differs sends the task to `consolidate`, and the Step line names it (`context, decisions changed after brief.md`); a brief with no `sources` says `brief.md has no sources`. Pending items, the roadmap, validations, the journal and the README are not hashed.
+Line endings and the layout of the YAML do not change a hash. A group that differs, or a missing one, gives `status.py` one warning with the date and the groups (`brief.md: snapshot of 2026-11-19; context, decisions changed since`); a brief with no `sources` gives its date alone (`brief.md: snapshot of 2026-11-19`), and `with no date` takes the place of `of <date>` when the header has no valid one. Neither the step nor the checks look at the brief: its old blocks, its headings and the ids it cites fail nothing. Pending items, the roadmap, validations, the journal and the README are not hashed.
 
 ## Brief requirements
 
@@ -37,7 +37,7 @@ BRIEF-2 starts with a block that every `task.py` command rewrites from `acs.yaml
 Where the target departs from the AC text, written by hand.
 ```
 
-With no item or requirement left, the block holds `None: acs.yaml has no requirements.` The markers, the insertion under a `## BRIEF-2` heading that has none, and the failures of `status.py` (`block requirements is stale`, no block, no BRIEF-2 heading) work as for the open items below. A block whose end marker is gone fails `status.py` (`has no end marker`), and `task.py` leaves that block as it is until it is fixed by hand, while it still writes the other block.
+With no item or requirement left, the block holds `None: acs.yaml has no requirements.` The markers, and the insertion under a `## BRIEF-2` heading that has none, work as for the open items below. `task.py` leaves a block whose end marker is gone as it is, while it still writes the other block.
 
 ## Brief open items
 
@@ -57,4 +57,4 @@ BRIEF-4 starts with a block that every `task.py` command rewrites from the decis
 Follow-ups written by hand.
 ```
 
-With nothing open, the block holds `None: no decision is open or proposed and no pending item is open.` A brief with a `## BRIEF-4` heading and no markers gets the block inserted under the heading at the next `task.py` command. `status.py` fails when the block differs from what the folder gives (`block open-items is stale`), when the markers are missing, or when the brief has no BRIEF-4 heading to hold them; `task.py sync` fixes the first two. Every byte outside the markers stays as written.
+With nothing open, the block holds `None: no decision is open or proposed and no pending item is open.` A brief with a `## BRIEF-4` heading and no markers gets the block inserted under the heading at the next `task.py` command. Every byte outside the markers stays as written.
