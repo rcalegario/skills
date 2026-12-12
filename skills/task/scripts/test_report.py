@@ -22,6 +22,7 @@ STATE = {
     "features": [{"id": "F1.1-a", "status": "building", "decisions": ["D-01"], "validations": []}],
     "spikes": [{"id": "V-05", "status": "pending", "where": None, "decides": ["D-02"], "blocks": []}],
     "agenda": {"me": [{"kind": "decision", "id": "D-02", "status": "open", "title": "Name  it", "awaits": ["V-05"]}]},
+    "follow_ups": [],
 }
 STATUSES = {"D-01": "decided", "D-02": "open", "D-03": "decided", "D-04": "decided", "V-01": "passed"}
 ROOTS = [["D-01"], ["D-03", "D-04"]]
@@ -82,6 +83,7 @@ def test_compact_report_collapses_concluded_sections():
         "features": [dict(STATE["features"][0], status="done")],
         "spikes": [],
         "agenda": {},
+        "follow_ups": [],
     }
     lines = status.task_report.render(state, STATUSES, [["D-01"]]).split("\n")
     assert lines == ["Step: close - no repo has a worktree · read steps/close.md", "",

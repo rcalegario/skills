@@ -107,7 +107,8 @@ def task_detail(home, repo, task_id):
         return None
     task, data = entry.task, entry.data
     return entry.once("detail", lambda: {
-        "row": entry.row, "status": data, "graph": graph.build(task, data), "docs": docs.listing(folder.path),
+        "row": entry.row, "status": data, "graph": graph.build(task, data),
+        "docs": docs.listing(folder.path, data["warnings"]),
         "next": summary.next_actions(data["step"], titles(task, data), roadmap_ids(data)),
         "checks": summary.check_groups(data["failures"], data["warnings"]),
         **detail.read(task)})

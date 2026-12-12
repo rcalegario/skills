@@ -3,7 +3,7 @@ import os
 
 import docs
 import state
-from conftest import write
+from conftest import D01, write
 
 ALPHA = "tasks/skills/2026-11-12-0900-alpha/"
 
@@ -48,6 +48,38 @@ def test_task_payload_carries_the_docs(home):
     add_docs(home)
     detail = state.task_detail(str(home), "skills", "2026-11-12-0900-alpha")
     assert [d["path"] for d in detail["docs"]][:2] == ["README.md", "brief.md"]
+
+
+def stamped(home):
+    """A brief stamped now, as `task.py consolidate` writes its header."""
+    groups = state.status_module().sources_digest(os.path.join(str(home), *ALPHA.split("/")))
+    return "---\ndate: 2026-11-12\nsources: {%s}\n---\n# Brief of alpha\n" % ", ".join(
+        '%s: "%s"' % pair for pair in groups.items())
+
+
+def brief_entry(home):
+    detail = state.task_detail(str(home), "skills", "2026-11-12-0900-alpha")
+    warned = [d["path"] for d in detail["docs"] if d.get("warning")]
+    return next((d for d in detail["docs"] if d["path"] == "brief.md"), None), warned
+
+
+def test_an_outdated_brief_carries_its_warning(home):
+    add_docs(home)  # its brief names no sources
+    brief, warned = brief_entry(home)
+    assert brief["warning"] == "snapshot of 2026-11-12" and warned == ["brief.md"]
+    write(home, ALPHA + "brief.md", stamped(home))
+    assert brief_entry(home)[0]["warning"] is None
+    # a source changes while the brief does not
+    write(home, ALPHA + "decisions/D-01-how.yaml", D01.replace("How it works", "How it works now"))
+    brief, warned = brief_entry(home)
+    assert brief["warning"] == "snapshot of 2026-11-12; decisions changed since" and warned == ["brief.md"]
+
+
+def test_a_current_or_missing_brief_carries_no_warning(home):
+    assert brief_entry(home) == (None, [])
+    write(home, ALPHA + "brief.md", stamped(home))
+    brief, warned = brief_entry(home)
+    assert brief["warning"] is None and warned == []
 
 
 def test_task_doc_finds_current_tasks_only(home):

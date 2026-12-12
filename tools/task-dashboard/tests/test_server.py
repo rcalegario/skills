@@ -8,7 +8,7 @@ import urllib.request
 import pytest
 
 import dashboard
-from conftest import write
+from conftest import TOOL, write
 
 
 @pytest.fixture
@@ -45,6 +45,30 @@ def test_page_modules_have_their_types(server):
                         ("/static/js/views/tasks.js", "text/javascript")):
         status, got, _ = call(server + path)
         assert status == 200 and got.startswith(ctype), path
+
+
+def page_files():
+    """Each text file of the page under static/, as (path, text)."""
+    out = []
+    for root, _, names in os.walk(os.path.join(TOOL, "static")):
+        for name in names:
+            if name.endswith((".js", ".css", ".html")):
+                path = os.path.join(root, name)
+                with open(path, encoding="utf-8") as fh:
+                    out.append((os.path.relpath(path, TOOL).replace(os.sep, "/"), fh.read()))
+    return out
+
+
+def test_the_page_has_no_consolidate_step():
+    files = page_files()
+    assert "static/js/views/filter.js" in [path for path, _ in files]
+    assert [path for path, text in files if "consolidate" in text] == []
+
+
+def test_only_a_follow_up_is_called_one():
+    files = dict(page_files())
+    assert [path for path, text in files.items() if "Your follow-ups" in text] == []
+    assert "Waiting on you<" in files["static/js/views/task/summary.js"]
 
 
 def test_writes_are_refused(server, home):

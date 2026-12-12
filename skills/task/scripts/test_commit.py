@@ -62,6 +62,13 @@ def test_commit_holds_the_task_folder_with_a_generated_title(root):
     assert git(home_of(root), "status", "--porcelain") == ""
 
 
+def test_commit_title_names_the_follow_up(root):
+    assert run(root, "new", "follow-up", "--text", "Split the archive", "--commit") == 0
+    assert head(root) == "docs(export-csv): new follow-up FU-1"
+    assert run(root, "close", "FU-1", "--commit") == 0
+    assert head(root) == "docs(export-csv): close FU-1"
+
+
 def test_journal_commit_is_titled_by_its_text(root):
     assert run(root, "journal", "--type", "note", "--text", "Read the exporter's code", "--commit") == 0
     assert head(root) == "docs(export-csv): Read the exporter's code"

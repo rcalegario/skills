@@ -6,7 +6,7 @@ import {ids} from "./parts.js";
 
 // What each step waits for, as the line under the Next panel's head.
 const STEP_HINT = {
-  decide: "Decisions still open.", consolidate: "The brief no longer matches the task; reread and restamp it.",
+  decide: "Decisions still open.",
   plan: "No roadmap yet.", spike: "A spike blocks a feature.", build: "Next features of the roadmap.",
   review: "Items not concluded and without a pr_note.", pr: "Features without a PR link.",
   merge: "Repos whose PR or branch is not merged yet; then task.py merged.",
@@ -38,7 +38,7 @@ function actions(next, L) {
     ${rest.length ? `<p class="more">+ ${rest.length} more: ${rest.map(a => L.ref(a.short || a.id)).join(", ")}</p>` : ""}`;
 }
 
-// Who else holds something, and the user's own follow-ups, from status.py's agenda.
+// Who else holds something, and what waits on the user, from status.py's agenda.
 function waits(agenda, L) {
   const line = entries => entries.map(e => `${L.ref(e.id)} ${L.text(firstSentence(e.title))}`).join("; ");
   const others = Object.entries(agenda).filter(([who]) => who !== "me");
@@ -46,7 +46,7 @@ function waits(agenda, L) {
   if (!others.length && !mine.length) return "";
   return `<div class="waits">
     ${others.map(([who, entries]) => `<div>⏳ <span class="who">${esc(who)}</span> holds ${line(entries)}</div>`).join("")}
-    ${mine.length ? `<div>📌 <span class="who">Your follow-ups</span>: ${line(mine)}</div>` : ""}</div>`;
+    ${mine.length ? `<div>📌 <span class="who">Waiting on you</span>: ${line(mine)}</div>` : ""}</div>`;
 }
 
 function nextPanel(d, L) {

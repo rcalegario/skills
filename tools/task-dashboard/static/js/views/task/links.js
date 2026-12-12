@@ -19,7 +19,7 @@ function tabsById(detail) {
     ["decisions", detail.decisions.map(d => d.id)],
     ["requirements", [...s.items.map(i => i.id), ...s.requirements.map(r => r.id)]],
     ["validations", detail.validations.map(v => v.id)],
-    ["pending", detail.pending.map(p => p.id)],
+    ["pending", [...detail.pending, ...detail.follow_ups].map(e => e.id)],
     ["journal", detail.journal.map(n => n.id)],
     ["features", [...s.roadmap.flatMap(m => m.features.map(f => f.id)), ...detail.features.map(featureKey),
                   ...detail.features.flatMap(f => (f.review?.findings || []).map(r => `${featureKey(f)}:${r.id}`))]],

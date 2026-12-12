@@ -1,5 +1,5 @@
 """checks.py - the consistency checks of a /task folder: list fields, shapes, references, links,
-statuses, the roadmap statuses, the layout and the brief's generated blocks.
+statuses, the roadmap statuses, the layout and the age of the brief.
 
 Each check reads the status.Task facade it is given and reports through task.fail and task.warnings,
 in the order run() calls them, which is the order the report prints. Loaded by status.py by its file
@@ -23,20 +23,17 @@ task_brief = modules.load(os.path.join(HERE, "brief.py"), "task_brief")
 task_verdict = modules.load(os.path.join(HERE, "verdict.py"), "task_verdict")
 task_autonomy = modules.load(os.path.join(HERE, "autonomy.py"), "task_autonomy")
 
-BLOCKS = task_brief.BLOCKS
-generated_block, unclosed_block, heading_re = task_brief.generated_block, task_brief.unclosed_block, task_brief.heading_re
-
 DECISION_STATUSES = ("open", "proposed", "decided", "superseded", "dropped")
 INACTIVE = task_derive.INACTIVE
 OPTION_STATUSES = ("chosen", "recommended", "alternative", "dropped")
 VALIDATION_STATUSES = ("pending", "passed", "failed", "dropped")
-PENDING_STATUSES = ("open", "done", "dropped")
+CLOSABLE_STATUSES = ("open", "done", "dropped")
 ORDER = task_derive.ORDER
 ITEM_STATUSES = ORDER + ["dropped"]
 
-ID_RE = r"(?:D-\d{2}|V-\d{2}|J-\d{3}|JV-\d{3}|P-\d+|(?:AC|X)-\d+(?:\.\d+)?)"
-# The judge's own words, kept as given: the ids they cite are not checked.
-VERBATIM = ("judge.yaml",)
+ID_RE = r"(?:D-\d{2}|V-\d{2}|J-\d{3}|JV-\d{3}|P-\d+|FU-\d+|(?:AC|X)-\d+(?:\.\d+)?)"
+# Files whose cited ids are not checked: the judge's own words, kept as given, and the brief, a snapshot of its date.
+UNCHECKED = ("judge.yaml", "brief.md")
 
 
 # Fields written as lists, per kind of entry; a value that is neither a list nor null fails
@@ -45,6 +42,7 @@ LIST_FIELDS = {
     "decision": ("born_from", "discuss_with", "context", "options"),
     "validation": ("decides", "attachments", "depends_on"),
     "pending": ("with", "refs"),
+    "follow-up": ("refs",),
     "journal": ("refs",),
     "item": ("requirements",),
     "requirement": ("validations",),
@@ -67,7 +65,7 @@ def run(task):
     check_links(task)
     check_statuses(task)
     check_layout(task)
-    check_brief_blocks(task)
+    check_brief(task)
 
 
 def check_lists(task):
@@ -86,6 +84,8 @@ def check_lists(task):
         each(val, "validation", "%s:" % v)
     for p in task.pending if isinstance(task.pending, list) else []:
         each(p, "pending", "pending.yaml: %s" % (p.get("id") if isinstance(p, dict) else None))
+    for f in task.follow_ups if isinstance(task.follow_ups, list) else []:
+        each(f, "follow-up", "follow-ups.yaml: %s" % (f.get("id") if isinstance(f, dict) else None))
     for j in task.journal if isinstance(task.journal, list) else []:
         each(j, "journal", "journal.yaml: %s" % (j.get("id") if isinstance(j, dict) else None))
     for item in task.items if isinstance(task.items, list) else []:
@@ -105,23 +105,22 @@ def check_lists(task):
         each(feat, "roadmap feature", "roadmap.yaml: %s" % rid)
 
 
-def check_brief_blocks(task):
-    """Each generated block of brief.md is the one its sources give (docs/brief.md)."""
+def check_brief(task):
+    """One warning for a brief older than its sources, or with none stamped; its content fails nothing (docs/brief.md)."""
     path = task.path("brief.md")
     if not os.path.isfile(path):
         return
-    text = task.model.raw(path)
-    for name, section, render in BLOCKS:
-        stored = generated_block(text, name)
-        if unclosed_block(text, name):
-            task.fail("brief.md: block %s has no end marker (fix it by hand)" % name)
-        elif stored is None:
-            if not re.search(heading_re(section), text, re.M):
-                task.fail("brief.md: no %s heading to hold the %s block" % (section, name))
-            else:
-                task.fail("brief.md: no %s block (run `task.py sync`)" % name)
-        elif stored != render(task):
-            task.fail("brief.md: block %s is stale (run `task.py sync`)" % name)
+    stamped = task.model.frontmatter(path)
+    sources = stamped.get("sources")
+    changed = []
+    if isinstance(sources, dict) and sources:
+        current = task_brief.sources_digest(task.model)
+        changed = [g for g in task_brief.SOURCE_GROUPS if str(sources.get(g)) != current[g]]
+        if not changed:
+            return
+    date = str(stamped.get("date"))
+    text = "snapshot of %s" % date if re.match(r"\d{4}-\d{2}-\d{2}$", date) else "snapshot with no date"
+    task.warnings.append("brief.md: %s%s" % (text, "; %s changed since" % ", ".join(changed) if changed else ""))
 
 
 def check_layout(task):
@@ -174,22 +173,32 @@ def check_shapes(task):
         for att in as_list(val.get("attachments")):
             if not os.path.isfile(task.path("validations", "evidence", str(att))):
                 task.fail("%s: attachment %s is not in validations/evidence/" % (v, att))
-    ids = [p.get("id") for p in task.pending if isinstance(p, dict)]
-    for p in task.pending:
-        if not isinstance(p, dict) or not p.get("id"):
-            task.fail("pending.yaml: every entry needs an 'id'")
-            continue
-        if ids.count(p["id"]) > 1:
-            task.fail("pending.yaml: id %s is duplicated" % p["id"])
-        if p.get("status") not in PENDING_STATUSES:
-            task.fail("%s: status must be one of %s" % (p["id"], ", ".join(PENDING_STATUSES)))
-        if p.get("status") in ("done", "dropped") and not p.get("closed"):
-            task.fail("%s: status %s needs 'closed'" % (p["id"], p.get("status")))
+    for p in closable(task, task.pending, "pending.yaml"):
         if not as_list(p.get("with")) or not str(p.get("action") or "").strip():
             task.fail("%s: needs 'with' and 'action'" % p["id"])
+    for f in closable(task, task.follow_ups, "follow-ups.yaml"):
+        if not str(f.get("text") or "").strip():
+            task.fail("%s: needs 'text'" % f["id"])
     jids = [j.get("id") for j in task.journal if isinstance(j, dict)]
     for jid in sorted({j for j in jids if jids.count(j) > 1}):
         task.fail("journal.yaml: id %s is duplicated" % jid)
+
+
+def closable(task, entries, name):
+    """Each entry of file `name` that has an id, after failing what pending items and follow-ups share:
+    a missing or duplicated id, an unknown status, an ended entry with no date."""
+    ids = [e.get("id") for e in entries if isinstance(e, dict)]
+    for e in entries:
+        if not isinstance(e, dict) or not e.get("id"):
+            task.fail("%s: every entry needs an 'id'" % name)
+            continue
+        if ids.count(e["id"]) > 1:
+            task.fail("%s: id %s is duplicated" % (name, e["id"]))
+        if e.get("status") not in CLOSABLE_STATUSES:
+            task.fail("%s: status must be one of %s" % (e["id"], ", ".join(CLOSABLE_STATUSES)))
+        if e.get("status") in ("done", "dropped") and not e.get("closed"):
+            task.fail("%s: status %s needs 'closed'" % (e["id"], e.get("status")))
+        yield e
 
 
 def check_verdicts(task):
@@ -231,6 +240,7 @@ def defined_ids(task):
     ids |= {j.get("id") for j in task.journal if isinstance(j, dict)}
     ids |= {e.get("id") for e in task.verdicts if isinstance(e, dict)}
     ids |= {p.get("id") for p in task.pending if isinstance(p, dict)}
+    ids |= {f.get("id") for f in task.follow_ups if isinstance(f, dict)}
     for item in task.items:
         ids.add(item.get("id"))
         ids |= {r.get("id") for r in as_list(item.get("requirements"))}
@@ -246,23 +256,32 @@ def defined_ids(task):
     return ids, codes
 
 
-def check_references(task):
-    defined, codes = defined_ids(task)
+def cited_id_re(codes):
+    """What an id cited in a text looks like: the task's own kinds, and a section of each of these codes."""
     codes = "|".join(sorted(codes))
     pattern = ID_RE if not codes else r"(?:%s|(?:%s)-\d+(?:\.\d+)*)" % (ID_RE, codes)
-    id_re = re.compile(r"\b%s\b" % pattern)
+    return re.compile(r"\b%s\b" % pattern)
+
+
+def check_references(task):
+    defined, codes = defined_ids(task)
+    id_re = cited_id_re(codes)
     for path in task.text_files():
         rel = os.path.relpath(path, task.root).replace("\\", "/")
-        if rel in VERBATIM:
+        if rel in UNCHECKED:
             continue
         text = task.model.text(path)
         for ref in sorted(set(id_re.findall(text))):
             if ref not in defined:
                 task.fail("%s: cites %s, which does not exist" % (rel, ref))
-                continue
-            reason = obsolete_reason(task, ref) if rel == "brief.md" else None
-            if reason:
-                task.fail("brief.md: cites %s, %s" % (ref, reason))
+
+
+def dead_citations(task, text):
+    """Each id the text of a brief cites that does not exist or no longer holds, with why: one phrase each."""
+    defined, codes = defined_ids(task)
+    reasons = {ref: obsolete_reason(task, ref) if ref in defined else "which does not exist"
+               for ref in sorted(set(cited_id_re(codes).findall(text)))}
+    return ["cites %s, %s" % (ref, reason) for ref, reason in reasons.items() if reason]
 
 
 def obsolete_reason(task, ref):

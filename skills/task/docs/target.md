@@ -20,6 +20,7 @@ When the target is not the folder itself, the report prints `Task: <folder from 
 | `decisions/D-nn-*` | `decision D-nn` |
 | `validations/V-nn-*` | `validation V-nn` |
 | `pending.yaml` | `pending` |
+| `follow-ups.yaml` | `follow-ups` |
 | `repos/<repo>/…` | `repo <repo>` |
 | any other path | `file <path from the task>` |
 

@@ -21,6 +21,7 @@ from lib import yamlio
 HERE = os.path.dirname(os.path.realpath(__file__))
 archive = modules.load(os.path.join(HERE, "archive.py"), "task_archive")
 commands = modules.load(os.path.join(HERE, "commands.py"), "task_commands")  # cmd_close, shared with task.py close
+derive = modules.load(os.path.join(HERE, "derive.py"), "task_derive")  # open_entries
 task_record = modules.load(os.path.join(HERE, "record.py"), "task_record")  # slug, shared with task.py --commit
 
 TIMELINE_TYPES = commands.TIMELINE_TYPES
@@ -30,7 +31,6 @@ TYPE_ALIASES = {"created": "start", "decided": "decision", "decide": "decision",
                 "validation-run": "validation", "reviewed": "review"}
 TODO = "TODO"
 MAX_SENTENCE = 120
-REF_RE = re.compile(r"\b(?:[DVPJ]-\d+|AC-\d+(?:\.\d+)*)\b")
 ARCHIVE_FILES = ("manifest.yaml", "files.zip")
 RESTORE_RE = re.compile(r"^- \*\*restore:\*\* ([0-9a-f]{4,40})$")
 
@@ -40,6 +40,7 @@ class TaskView(Protocol):
     root: str
     journal: list
     pending: list
+    follow_ups: list
     features: dict
 
     def readme(self) -> dict: ...
@@ -135,16 +136,9 @@ def record(task: TaskView, today: datetime.date, restore: str, closed_rel: str) 
     return "\n".join(lines)
 
 
-def open_pending(task: TaskView) -> list[dict]:
-    return [p for p in task.pending if isinstance(p, dict) and p.get("status") == "open"]
-
-
-def follow_up_rows(texts: list[str]) -> list[dict]:
-    rows = []
-    for n, text in enumerate(texts, 1):
-        refs = list(dict.fromkeys(REF_RE.findall(text)))
-        rows.append({"id": f"FU-{n}", "text": text, "refs": refs, "status": "open", "closed": None})
-    return rows
+def open_pending(task: TaskView) -> list[str]:
+    """One line per pending item still open: something the task lacks, so it neither closes nor moves on."""
+    return [f"{p.get('id')} is open" for p in derive.open_entries(task.pending)]
 
 
 def dump(path: str, data: object) -> None:
@@ -157,13 +151,14 @@ def missing(closed: str, names: tuple[str, ...]) -> list[str]:
     return [os.path.join(closed, n) for n in names if not os.path.isfile(os.path.join(closed, n))]
 
 
-def write(task: TaskView, follow_ups: list[str]) -> list[str]:
-    """Write closed.md, pending.yaml (the open P-n), follow-ups.yaml and a copy of judge.yaml, when there is
+def write(task: TaskView) -> list[str]:
+    """Write closed.md, follow-ups.yaml (the open FU-n) and a copy of judge.yaml, when there is
     one, into the task's closed folder; return the paths written. Raises Refused."""
     root = task.root
     closed = archive.closed_folder(root)
     reasons = [f"{p} is not committed" for p in uncommitted(root)]
     reasons += [f"{p} is missing; run archive first" for p in missing(closed, ARCHIVE_FILES)]
+    reasons += open_pending(task)
     target = os.path.join(closed, "closed.md")
     if os.path.exists(target):
         reasons.append(f"{target} exists")
@@ -172,10 +167,9 @@ def write(task: TaskView, follow_ups: list[str]) -> list[str]:
     text = record(task, datetime.date.today(), gitutil.head_sha(root), closed_relpath(root))
     with open(target, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
-    pending, later = os.path.join(closed, "pending.yaml"), os.path.join(closed, "follow-ups.yaml")
-    dump(pending, open_pending(task))
-    dump(later, follow_up_rows(follow_ups))
-    written = [target, pending, later]
+    later = os.path.join(closed, "follow-ups.yaml")
+    dump(later, derive.open_entries(task.follow_ups))
+    written = [target, later]
     verdicts = os.path.join(root, "judge.yaml")
     if os.path.isfile(verdicts):
         written.append(shutil.copyfile(verdicts, os.path.join(closed, "judge.yaml")))
@@ -269,9 +263,7 @@ def restore_sha(record_path: str) -> Optional[str]:
     return None
 
 
-ITEM_FILE = {"P": "pending.yaml", "FU": "follow-ups.yaml"}  # the file each item kind of a closed task lives in
-ITEM_FILES = tuple(ITEM_FILE.values())
-ITEM_ID_RE = re.compile(r"(P|FU)-\d+")
+ITEM_FILES = tuple(commands.ITEM_FILE.values())
 
 
 def item_line(item: dict) -> str:
@@ -325,13 +317,10 @@ def closed_match(home: str, task: str) -> str:
 def close_item(home: str, task: str, ident: str, status: str) -> list[str]:
     """Write `status` and today's date on item `ident` in the closed task's pending.yaml (P-n) or
     follow-ups.yaml (FU-n), with the edit task.py close uses. Raises Refused."""
-    m = ITEM_ID_RE.fullmatch(ident)
-    if not m:
-        raise Refused([f"{ident} is neither a P-n nor an FU-n"])
     closed = closed_match(home, task)
     try:
         args = argparse.Namespace(id=ident, status=status, link=None)
-        return [commands.cmd_close(closed, args, ITEM_FILE[m.group(1)])]
+        return [commands.cmd_close(closed, args)]
     except commands.Refusal as exc:
         raise Refused([str(exc)]) from exc
 

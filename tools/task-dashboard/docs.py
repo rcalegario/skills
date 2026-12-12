@@ -16,6 +16,8 @@ from lib import yamlio  # noqa: E402
 # mapping (or is empty), so a document that opens with a horizontal rule keeps its text.
 FRONT_MATTER = re.compile(r"\A---[ \t]*\r?\n(?:(.*?)\r?\n)?---[ \t]*(?:\r?\n|\Z)", re.S)
 FENCE = re.compile(r"^(`{3,}|~{3,}).*?^\1[ \t]*$", re.S | re.M)
+BRIEF = "brief.md"
+BRIEF_WARNING = BRIEF + ": "  # how status.py starts its warning about the brief
 HEADING = re.compile(r"^# +(.+?)\s*#*\s*$", re.M)
 
 
@@ -32,7 +34,7 @@ def without_front_matter(text):
 
 def order(rel):
     """README first, then the brief, then the context files, then the rest by path."""
-    rank = {"README.md": 0, "brief.md": 1}.get(rel, 2 if rel.startswith("context/") else 3)
+    rank = {"README.md": 0, BRIEF: 1}.get(rel, 2 if rel.startswith("context/") else 3)
     return rank, rel.lower()
 
 
@@ -61,9 +63,13 @@ def files(task_path):
     return sorted(out, key=lambda pair: order(pair[0]))
 
 
-def listing(task_path):
-    """The task's docs as [{path, title, mtime}], in the order the page lists them."""
-    return [{"path": rel, "title": title(full, rel), "mtime": os.path.getmtime(full)}
+def listing(task_path, warnings=()):
+    """The task's docs as [{path, title, mtime, warning}], in the order the page lists them.
+
+    `warnings` are status.py's; the one about the brief goes on its entry, and every other entry has None."""
+    old = next((w[len(BRIEF_WARNING):] for w in warnings if w.startswith(BRIEF_WARNING)), None)
+    return [{"path": rel, "title": title(full, rel), "mtime": os.path.getmtime(full),
+             "warning": old if rel == BRIEF else None}
             for rel, full in files(task_path)]
 
 

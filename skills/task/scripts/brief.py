@@ -1,7 +1,7 @@
 """brief.py - what brief.md summarises and the blocks a script writes into it.
 
 The sources digest (one hash per group of sources, docs/brief.md) and the generated blocks:
-how a block is found (status.py reads it, task.py writes it) and what each one holds. Loaded by status.py
+how a block is found and written (`task.py consolidate`) and what each one holds. Loaded by status.py
 by its file path as `task_brief`; status.py keeps these names for task.py and the tests.
 """
 import hashlib
@@ -98,9 +98,8 @@ def block_start(name):
 def block_span(text, name):
     """The match of block `name` in a brief, from its start marker to the end marker; None when missing.
 
-    The one rule both status.py (reading) and task.py (writing) use to find a block. A block never runs past
-    the start marker of another one, so a block that lost its end marker is missing, not one that swallows
-    the text up to the next block's end."""
+    A block never runs past the start marker of another one, so a block that lost its end marker is
+    missing, not one that swallows the text up to the next block's end."""
     return re.search(r"%s((?:(?!%s).)*?)%s" % (re.escape(block_start(name)), re.escape(BLOCK_START_PREFIX),
                                                 re.escape(BLOCK_END)), text, re.S)
 
@@ -108,14 +107,6 @@ def block_span(text, name):
 def unclosed_block(text, name):
     """True when the start marker of block `name` is in text with no end marker of its own."""
     return block_start(name) in text and not block_span(text, name)
-
-
-def generated_block(text, name):
-    """What a brief holds between the markers of block `name`, with LF endings; None when the markers are missing."""
-    m = block_span(text, name)
-    if not m:
-        return None
-    return m.group(1).replace("\r\n", "\n").strip("\n")
 
 
 def open_items_block(task):
@@ -154,3 +145,33 @@ BLOCKS = [(REQUIREMENTS, "BRIEF-2", requirements_block),
 
 def heading_re(section):
     return r"^## %s\b" % re.escape(section)
+
+
+def line_ending(text):
+    return "\r\n" if "\r\n" in text else "\n"
+
+
+def write_block(text, name, section, body):
+    """text with block `name` holding body: rewritten between its markers, or inserted under its section heading,
+    one of which write_blocks made sure of. Every byte outside the markers stays; the block takes the text's line endings."""
+    nl = line_ending(text)
+    block = nl.join([block_start(name)] + body.split("\n") + [BLOCK_END])
+    marked = block_span(text, name)
+    if marked:
+        return text[:marked.start()] + block + text[marked.end():]
+    heading = re.search(heading_re(section) + r"[^\r\n]*(\r?\n)?", text, re.M)
+    lead = "" if heading.group(1) else nl
+    return text[:heading.end()] + lead + nl + block + nl + text[heading.end():]
+
+
+def write_blocks(task, text):
+    """(text with every block holding what task gives, why a block could not be written: one phrase each)."""
+    problems = []
+    for name, section, render in BLOCKS:
+        if unclosed_block(text, name):
+            problems.append("block %s has no end marker" % name)
+        elif not block_span(text, name) and not re.search(heading_re(section), text, re.M):
+            problems.append("no %s heading to hold the %s block" % (section, name))
+        else:
+            text = write_block(text, name, section, render(task))
+    return text, problems

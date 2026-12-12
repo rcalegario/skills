@@ -8,7 +8,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import status  # noqa: E402
 
-STEP = "read steps/consolidate.md"
+STEP = "read steps/plan.md, then /flow steps/build.md"
 
 
 def run(capsys, task, *argv):
@@ -24,10 +24,10 @@ def route_of(capsys, task, text):
 
 def test_text_prints_route_line_and_json(task, capsys):
     _, out = run(capsys, task, "--text", "continuar")
-    assert out[0].startswith("Step: consolidate - ")
+    assert out[0].startswith("Step: build - ")
     assert out[1] == "Route: continue - continue words · " + STEP
     _, out = run(capsys, task, "--json", "--text", "continuar")
-    assert json.loads("\n".join(out))["route"] == {"route": "continue", "why": "continue words", "read": "steps/consolidate.md"}
+    assert json.loads("\n".join(out))["route"] == {"route": "continue", "why": "continue words", "read": "steps/plan.md"}
 
 
 def test_no_text_prints_no_route(task, capsys):
@@ -48,6 +48,13 @@ def test_no_text_prints_no_route(task, capsys):
 ])
 def test_command_word_routes_to_its_step(task, capsys, text, line):
     assert route_of(capsys, task, text) == line
+
+
+def test_consolidate_still_opens_its_step(task, capsys):
+    for at_a_brief in (True, False):
+        assert route_of(capsys, task, "consolidate --publish") == "Route: step consolidate - named · read steps/consolidate.md"
+        if at_a_brief:
+            (task / "brief.md").unlink()
 
 
 def test_command_word_counts_only_first(task, capsys):
@@ -86,6 +93,17 @@ def test_text_writes_nothing_and_keeps_exit_code(task, capsys):
 def test_known_id_sets_focus(task, capsys, text, focus):
     _, out = run(capsys, task, "--text", text)
     assert out[1].startswith("Task: ") and out[2] == focus and out[3].startswith("Route: ")
+
+
+@pytest.mark.parametrize("text, route", [
+    ("FU-1", "Route: item FU-1 - "),
+    ("fu1 ainda vale?", "Route: question - "),
+])
+def test_follow_up_id_sets_the_focus(task, capsys, text, route):
+    follow_up = "- id: FU-1\n  text: Split it\n  refs: []\n  status: open\n  closed: null\n"
+    (task / "follow-ups.yaml").write_text(follow_up, encoding="utf-8")
+    _, out = run(capsys, task, "--text", text)
+    assert out[2] == "Focus: follow-up FU-1" and out[3].startswith(route)
 
 
 def test_target_focus_wins_over_text(task, capsys):

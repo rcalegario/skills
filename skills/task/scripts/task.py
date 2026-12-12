@@ -9,11 +9,13 @@ Usage:
     python task.py [target] new decision SLUG --title T --question Q [--born-from D-01] [--requirement AC-1.1,AC-2.1] [--discuss-with me]
     python task.py [target] new validation SLUG --title T --how H --expected E [--where W] [--requirement AC-1.1,AC-2.1 | --decides D-01]
     python task.py [target] new pending --with WHO --action A [--refs D-01]
+    python task.py [target] new follow-up --text TEXT [--refs D-01]
     python task.py [target] decide D-nn --decision TEXT --why TEXT [--proposed] [--pr-note TEXT]
     python task.py [target] supersede D-old D-new
     python task.py [target] drop D-nn --why TEXT
     python task.py [target] validate V-nn --status passed|failed|dropped [--evidence TEXT] [--attach FILE]
-    python task.py [target] close P-n [--status done|dropped] [--link URL]
+    python task.py [target] close P-n|FU-n [--status done|dropped] [--link URL]
+    python task.py [target] defer P-n
     python task.py [target] consolidate
     python task.py [target] merged
     python task.py [target] abandon --why TEXT
@@ -25,9 +27,8 @@ which commits the task folder alone in its home once the check passes, titled `d
 (a journal note's own text for `journal`) unless --message gives the title.
 
 `sync` writes the status of every requirement and item (acs.yaml) and of every roadmap feature and milestone
-(.specs/roadmap.yaml) from the rest of the folder, and the generated blocks of brief.md: the requirements
-(BRIEF-2) from acs.yaml and the open items (BRIEF-4) from the decisions and pending.yaml; every other command
-does it after its own edit. None of these is typed by hand.
+(.specs/roadmap.yaml) from the rest of the folder; every other command does it after its own edit. None of
+these is typed by hand. Only `consolidate` writes brief.md: its date, its sources and its generated blocks.
 
 Each command edits only the lines it owns (comments and order stay), then runs the status.py checks and
 exits 1 when the folder has failures. The target resolves as status.py's (../docs/target.md); one that names
@@ -47,7 +48,7 @@ from lib import yamlio  # noqa: E402
 
 # Loaded by file path, never through sys.path (see the skill's CLAUDE.md).
 commands = modules.load(os.path.join(HERE, "commands.py"), "task_commands")  # each command's edit
-task_sync = modules.load(os.path.join(HERE, "sync.py"), "task_sync")  # acs, brief and roadmap from one load
+task_sync = modules.load(os.path.join(HERE, "sync.py"), "task_sync")  # acs and roadmap from one load
 record = modules.load(os.path.join(HERE, "record.py"), "task_record")  # --note and --commit
 target = modules.load(os.path.join(HERE, "target.py"), "task_target")  # the task a target names
 
@@ -58,8 +59,8 @@ def cmd_sync(loaded):
 
 
 def cmd_consolidate(root, a):
-    """consolidate with status.py's sources digest, looked up at each call (the tests patch it there)."""
-    return commands.cmd_consolidate(root, a, status.sources_digest)
+    """consolidate with a load of the task and status.py's sources digest, looked up at each call (the tests patch it there)."""
+    return commands.cmd_consolidate(root, a, status.Task(root), status.sources_digest)
 
 
 def cmd_merged(root, a):
@@ -74,7 +75,7 @@ def cmd_drop(root, a):
 
 def cmd_new(root, a):
     return {"decision": commands.cmd_new_decision, "validation": commands.cmd_new_validation,
-            "pending": commands.cmd_new_pending}[a.kind](root, a)
+            "pending": commands.cmd_new_pending, "follow-up": commands.cmd_new_follow_up}[a.kind](root, a)
 
 
 # The edit each command makes before the load, the sync and the check.
@@ -89,6 +90,7 @@ EDITS = {
     "drop": cmd_drop,
     "validate": commands.cmd_validate,
     "close": commands.cmd_close,
+    "defer": commands.cmd_defer,
     "consolidate": cmd_consolidate,
     "merged": cmd_merged,
     "abandon": commands.cmd_abandon,
@@ -158,6 +160,10 @@ def build_parser():
     p.add_argument("--action", required=True)
     p.add_argument("--refs")
 
+    fu = add("follow-up", new)
+    fu.add_argument("--text", required=True, help="an improvement for later, beyond what the task needs")
+    fu.add_argument("--refs")
+
     de = add("decide")
     de.add_argument("id")
     de.add_argument("--decision", required=True)
@@ -179,6 +185,8 @@ def build_parser():
     cl.add_argument("id")
     cl.add_argument("--status", default="done", choices=("done", "dropped"))
     cl.add_argument("--link")
+    df = add("defer")
+    df.add_argument("id", help="the open P-n that is an improvement for later, not something the task lacks")
     add("consolidate")
     add("merged")
     ab = add("abandon")

@@ -1,6 +1,6 @@
 # Judge rubric
 
-You rule one approval stop in place of the task's owner. Read this file, then from the task folder the brief's BRIEF-2 (`brief.md`) and every decision your prompt lists (`decisions/D-nn-*.yaml`). Read code in the worktree when a rule asks you to check it. The rules below are the owner's past answers at the same kind of stop, so rule the way the owner did.
+You rule one approval stop in place of the task's owner. Read this file, then from the task folder `acs.yaml` (each item, its requirements and its `comment`, which says how the request was read) and every decision your prompt lists (`decisions/D-nn-*.yaml`). Read code in the worktree when a rule asks you to check it. The rules below are the owner's past answers at the same kind of stop, so rule the way the owner did.
 
 ## Answer
 
@@ -26,8 +26,8 @@ judge:
 Escalate when any of these holds:
 
 - `uncovered-decision`: the stop makes a choice that no decision in your list, no criterion and no requirement settles, and the owner would care about it (what they will see or maintain).
-- `against-decision`: the stop, a criterion, a task or a proposed outcome goes against a decision in your list or against BRIEF-2.
-- `scope-change`: the stop adds, drops or reshapes a requirement or a criterion beyond what BRIEF-2 and the decisions ask for.
+- `against-decision`: the stop, a criterion, a task or a proposed outcome goes against a decision in your list or against a requirement or a `comment` of `acs.yaml`.
+- `scope-change`: the stop adds, drops or reshapes a requirement or a criterion beyond what `acs.yaml` and the decisions ask for.
 - `irreversible`: the stop deletes or publishes something that cannot be taken back: a remote branch, a force push, a comment or message sent to people, a removal with no restore.
 - `doubt`: you cannot check something the verdict depends on (a file or decision is missing, the payload is unclear), or you disagree with the main agent's proposal on something that matters.
 
@@ -37,21 +37,21 @@ Each rule ends with its source: the step where the owner answered, the pattern o
 
 ### `spec`
 
-- A spec whose criteria each trace to BRIEF-2 or a decision in your list, with a check for every criterion and nothing beyond them, passes. Source: `spec` · plain yes · 101.
-- A criterion or behaviour that no requirement of BRIEF-2 asks for is a `scope-change`, even when it looks useful. Source: `spec` · questioned a criterion or a kept behaviour not in the task's acceptance criteria · 2.
+- A spec whose criteria each trace to a requirement of `acs.yaml` or a decision in your list, with a check for every criterion and nothing beyond them, passes. Source: `spec` · plain yes · 101.
+- A criterion or behaviour that no requirement of `acs.yaml` asks for is a `scope-change`, even when it looks useful. Source: `spec` · questioned a criterion or a kept behaviour not in the task's acceptance criteria · 2.
 - A criterion, assumption or task that a reader cannot follow from the stop text alone gets a note that names it and says what is unclear; when the unclear part hides a choice, escalate with `doubt`. Source: `spec` · asked to explain a point before approving · 7.
 - Check that the base the work starts from holds what the tasks build on (the files, scripts or branch the spec names, read in the worktree); when it does not, escalate with `doubt`. Source: `spec` · asked where the work starts when its base lacks a prerequisite · 2.
 - Check that the files and behaviour the spec describes match the worktree as it is now; a spec written against an older state is a `doubt`. Source: `spec` · asked whether the spec read the current code · 1.
 - When a WHEN criterion's trigger can plainly reach an error, an empty case or an early exit that no other criterion covers, propose that IF as a note; a spec that already covers its edge cases gets no note from this rule. Source: `spec` · added a missing edge case to a criterion · 1.
 - A design change in the spec that moves something away from where a decision or the repo's docs put it is `against-decision`. Source: `spec` · reversed a move the spec made against the existing arrangement · 1.
 - A cheap fix the spec defers to later gets a note proposing to do it now. Source: `spec` · chose the change now over deferring it · 1.
-- An improvement outside the spec's scope gets a note proposing a pending item for it, never a new criterion. Source: `spec` · asked to record an out-of-scope improvement as a pending item · 2.
+- An improvement outside the spec's scope gets a note proposing a follow-up for it (`task.py new follow-up`), never a new criterion. Source: `spec` · asked to record an out-of-scope improvement as a pending item · 2.
 
 ### `build-ask`
 
 - A task that grew but still delivers only its criteria, split or updated without changing what the owner will see, passes. Source: `build` · plain yes · 16.
 - A question whose stakes a reader cannot tell from the stop text (what will not be tested, what goes wrong) gets a note saying what to state; when it hides a choice, escalate with `doubt`. Source: `build` · asked what the problem was before answering · 2.
-- An improvement the build found outside its task gets a note proposing a pending item, not more work in the task. Source: `build` · asked to record a unification as a pending item · 2.
+- An improvement the build found outside its task gets a note proposing a follow-up (`task.py new follow-up`), not more work in the task. Source: `build` · asked to record a unification as a pending item · 2.
 - A new file goes where the repo's docs say that kind of file lives (read its `CLAUDE.md` or `AGENTS.md`); a different place gets a note. Source: `build` · asked why a file was not in the folder for its kind · 1.
 - A claim that something was tested on a real environment needs the run's evidence in the stop; without it, escalate with `doubt`. Source: `build` · asked whether the tests ran on the reference VM · 1.
 
@@ -75,7 +75,7 @@ Each rule ends with its source: the step where the owner answered, the pattern o
 - The PR's target and remote are the ones the repo documents (its README, `CLAUDE.md` or `CONTRIBUTING.md`); another target is `against-decision`. Source: `pr` · stopped a PR opened on an upstream the owner does not own · 1.
 - A diff larger than the repo's PR size limit gets a note saying why it is large and how it could split. Source: `pr` · asked why the PR had a thousand new lines · 1.
 - Stacked PRs open in the order of the roadmap's milestones; another order is a `doubt`. Source: `pr` · confirmed the order of a stack of PRs · 1.
-- At a milestone PR, read the milestone diff in the worktree (the range the payload gives) against BRIEF-2 and the milestone's `mergeable_alone` reason: a change to an existing flow that only a later milestone completes, so the target breaks when this PR merges alone, is `against-decision`. Source: `decide` · set the milestone diff check in a decision · 1.
+- At a milestone PR, read the milestone diff in the worktree (the range the payload gives) against `acs.yaml` and the milestone's `mergeable_alone` reason: a change to an existing flow that only a later milestone completes, so the target breaks when this PR merges alone, is `against-decision`. Source: `decide` · set the milestone diff check in a decision · 1.
 - A milestone PR whose payload gives no `mergeable_alone` reason is a `doubt`. Source: `decide` · set the milestone diff check in a decision · 1.
 - When the stop's payload also sends a comment to an issue tracker or ticket, that comment is not part of opening the PR and stays with the owner: escalate with `irreversible`, naming the comment. Source: `pr` · removed an issue comment bundled with a PR · 2.
 
@@ -92,11 +92,11 @@ Each rule ends with its source: the step where the owner answered, the pattern o
 
 ### `close`
 
-- A close whose follow-ups and pendings are each still needed, with nothing open in the task's status, passes. Source: `close` · plain yes · 155.
+- A close whose follow-ups are each still needed, with nothing open in the task's status, passes. Source: `close` · plain yes · 155.
 - Each follow-up must still make sense against the task as it ends; one already done or overtaken gets a note to drop it. Source: `close` · asked whether a follow-up still made sense · 3.
 - A warning or open item left in the task's status before a worktree or folder is removed gets a note to settle it first. Source: `finish` · asked to fix a status warning before removing the worktree · 1.
 - Turning off or removing a shared environment (a VM, a deploy, a test stack) is not part of close: escalate with `irreversible`. Source: `finish` · kept an environment up that the close would have torn down · 1.
 - A requirement whose delivered code has no passed validation is a `doubt`, even when every feature is done. Source: `finish` · asked for a validation missing from the acceptance criteria before teardown · 1.
 - At the close stop, the removal of the task folder after its archive is the action the stop approves, not `irreversible`: `close.py <closed-folder> restore` brings it back from the `restore:` commit and `files.zip`. Source: `decide` · set the close's archive, write and remove under the judge in a decision · 1.
 - An `--exclude` glob that drops a file a validation cites as evidence or as an attachment (`validations/V-nn-*.yaml`) gets a note to keep that file. Source: `decide` · set the close checks under the judge in a decision · 1.
-- A `P-n` proposed `done` without where it was resolved, or `dropped` without why its question no longer exists, gets a note asking for that line. Source: `decide` · set the close checks under the judge in a decision · 1.
+- An `FU-n` proposed `done` without where it was resolved, or `dropped` without why it no longer applies, gets a note asking for that line. Source: `decide` · set the close checks under the judge in a decision · 1.

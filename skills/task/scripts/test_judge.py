@@ -37,6 +37,19 @@ def test_judge_agent_is_a_read_only_goldfish() -> None:
     assert front["omitClaudeMd"] is True, "the judge must start without any CLAUDE.md"
 
 
+def test_rubric_reads_the_requirements_and_decisions() -> None:
+    rubric = read("judge", "rubric.md")
+    intro = rubric.split("\n## ", 1)[0]
+    assert "`acs.yaml`" in intro and "`comment`" in intro and "requirements" in intro
+    assert "every decision your prompt lists" in intro
+    signals = {m[0]: m[1] for m in re.findall(r"^- `([\w-]+)`: (.*)$", rubric, re.M)}
+    assert all("`acs.yaml`" in signals[s] for s in ("against-decision", "scope-change"))
+    spec = rules_by_category()["spec"]
+    assert "`acs.yaml`" in next(r for r in spec if "criteria each trace to" in r)
+    assert "`acs.yaml`" in next(r for r in spec if "`scope-change`" in r)
+    assert "`acs.yaml`" in next(r for r in rules_by_category()["pr-open"] if "milestone diff" in r)
+
+
 def test_every_rubric_rule_cites_its_source() -> None:
     rules = rules_by_category()
     assert rules, "the rubric has no category under Rules"
@@ -139,15 +152,25 @@ def test_feedback_rubric_passes_push_and_replies() -> None:
                for r in rules)
 
 
+def test_rubric_proposes_a_follow_up_for_an_improvement() -> None:
+    for category in ("spec", "build-ask"):
+        rules = [r for r in rules_by_category()[category] if r.lower().lstrip("- ").startswith("an improvement")]
+        assert len(rules) == 1, category
+        rule = rules[0].split("Source:")[0]  # the source keeps what the owner answered before follow-ups existed
+        assert "proposing a follow-up" in rule and "pending item" not in rule, category
+
+
 def test_close_rubric_passes_the_folder_removal() -> None:
     rules = rules_by_category()["close"]
     assert any("removal of the task folder" in r and "not `irreversible`" in r and "restore" in r for r in rules)
 
 
-def test_close_rubric_checks_globs_and_pendings() -> None:
+def test_close_rubric_checks_globs_and_follow_ups() -> None:
     rules = rules_by_category()["close"]
     assert any("`--exclude` glob" in r and "evidence" in r and "attachment" in r and "note" in r for r in rules)
-    assert any("`P-n`" in r and "`done`" in r and "`dropped`" in r and "note" in r for r in rules)
+    assert any("`FU-n`" in r and "`done`" in r and "`dropped`" in r and "note" in r for r in rules)
+    asked = [r.split("Source:")[0] for r in rules]
+    assert not [r for r in asked if "`P-n`" in r or "pending" in r]
 
 
 def test_rubric_covers_every_category() -> None:

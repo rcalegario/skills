@@ -51,7 +51,7 @@ def commit_title(root, a, printed):
     if a.command == "journal":
         what = a.text if len(a.text) <= 60 else a.text[:57].rstrip() + "..."
     else:
-        what = " ".join([command_name(a)] + list(dict.fromkeys(re.findall(r"\b[DVPJ]-\d+\b", " ".join(printed)))))
+        what = " ".join([command_name(a)] + list(dict.fromkeys(re.findall(r"\b(?:[DVPJ]|FU)-\d+\b", " ".join(printed)))))
     return "docs(%s): %s" % (slug(os.path.basename(root)), what)
 
 

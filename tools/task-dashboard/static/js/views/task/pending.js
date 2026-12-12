@@ -1,17 +1,28 @@
-// Pending tab: every action waiting on someone else, folded, open ones first; unfolded, its refs, closing and link.
+// Pending tab, in two lists: the pending items, which the task still lacks, and the follow-ups, improvements for
+// later that hold nothing. Every entry is folded, open ones first; unfolded, its refs, closing and link.
 import {esc, chip} from "../../format.js";
-import {fields, empty} from "./parts.js";
+import {fields, empty, section} from "./parts.js";
 
 const byNumber = (a, b) => String(a.id).localeCompare(String(b.id), undefined, {numeric: true});
 
-function item(p, L) {
-  return `<details class="entry" data-key="${esc(p.id)}"><summary><b>${esc(p.id)}</b>
-      <span><b>${esc((p.with || []).join(", "))}</b> · ${esc(p.action)}</span> ${chip(p.status)}</summary>
-    ${fields(p, [["Action", "action"], ["Refs", "refs"], ["Opened", "date"], ["Closed", "closed"], ["Link", "link"]], L)}</details>`;
+const entry = (e, head, pairs, L) => `<details class="entry" data-key="${esc(e.id)}"><summary><b>${esc(e.id)}</b>
+      <span>${head}</span> ${chip(e.status)}</summary>
+    ${fields(e, pairs, L)}</details>`;
+
+const pendingItem = (p, L) => entry(p, `<b>${esc((p.with || []).join(", "))}</b> · ${esc(p.action)}`,
+  [["Action", "action"], ["Refs", "refs"], ["Opened", "date"], ["Closed", "closed"], ["Deferred to", "deferred_to"],
+   ["Link", "link"]], L);
+
+const followUp = (f, L) => entry(f, esc(f.text),
+  [["Text", "text"], ["Refs", "refs"], ["Opened", "date"], ["Closed", "closed"]], L);
+
+function list(title, entries, item, none, L) {
+  const open = e => e.status === "open" ? 0 : 1;
+  const sorted = [...entries].sort((a, b) => open(a) - open(b) || byNumber(a, b));
+  return section(title, sorted.length ? sorted.map(e => item(e, L)).join("") : empty(none));
 }
 
 export function render(d, L) {
-  if (!d.pending.length) return empty("No pending items.");
-  const open = p => p.status === "open" ? 0 : 1;
-  return [...d.pending].sort((a, b) => open(a) - open(b) || byNumber(a, b)).map(p => item(p, L)).join("");
+  return list("Pending", d.pending, pendingItem, "No pending items.", L)
+    + list("Follow-ups", d.follow_ups, followUp, "No follow-ups.", L);
 }

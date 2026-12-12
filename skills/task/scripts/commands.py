@@ -1,4 +1,4 @@
-"""commands.py - the edits of each task.py command: journal, judge, new, decide, supersede, drop, validate, close,
+"""commands.py - the edits of each task.py command: journal, judge, new, decide, supersede, drop, validate, close, defer,
 consolidate, merged, abandon.
 
 Each command edits only the lines it owns (comments and order stay), through the repo's lib/yamledit, and
@@ -21,6 +21,8 @@ from lib import yamlio  # noqa: E402
 
 verdict = modules.load(os.path.join(HERE, "verdict.py"), "task_verdict")
 autonomy = modules.load(os.path.join(HERE, "autonomy.py"), "task_autonomy")
+brief = modules.load(os.path.join(HERE, "brief.py"), "task_brief")
+checks = modules.load(os.path.join(HERE, "checks.py"), "task_checks")
 
 
 class Refusal(Exception):
@@ -45,6 +47,9 @@ def find_file(root, sub, ident):
 def split_refs(text):
     return [r.strip() for r in (text or "").split(",") if r.strip()]
 
+
+# The file each item that `close` ends lives in, by id prefix, in an open task and in a closed folder.
+ITEM_FILE = {"P": "pending.yaml", "FU": "follow-ups.yaml"}
 
 # The journal types: the events the closing timeline shows, then `note` for any other event.
 TIMELINE_TYPES = ("start", "decision", "consolidate", "plan", "spike", "spec", "build", "validation", "review",
@@ -128,13 +133,28 @@ def cmd_autonomy(root, a):
     return "\n".join(lines + ["%s: %s, %s" % (c, table[c]["mode"], table[c]["model"]) for c in verdict.STOPS])
 
 
-def cmd_new_pending(root, a):
-    path = os.path.join(root, "pending.yaml")
+def append_entry(root, prefix, fields):
+    """Append an entry with the next `prefix` id to its file (ITEM_FILE), created with the first one; returns the id."""
+    path = os.path.join(root, ITEM_FILE[prefix])
     items = yamlio.load(path, []) or []
-    ident = yamlio.next_id([i.get("id") for i in items if isinstance(i, dict)], "P")
-    ye.append_item(path, ye.item_lines([("id", ident), ("with", split_refs(a.who)), ("action", a.action),
-                                  ("refs", split_refs(a.refs)), ("status", "open")]), items)
-    return "%s pending" % ident
+    ident = yamlio.next_id([i.get("id") for i in items if isinstance(i, dict)], prefix)
+    ye.append_item(path, ye.item_lines([("id", ident)] + fields), items)
+    return ident
+
+
+def cmd_new_pending(root, a):
+    return "%s pending" % append_entry(root, "P", [
+        ("with", split_refs(a.who)), ("action", a.action), ("refs", split_refs(a.refs)), ("status", "open")])
+
+
+def cmd_new_follow_up(root, a):
+    if not a.text.strip():
+        raise Refusal("a follow-up needs --text: the improvement, in one sentence")
+    return "%s follow-up" % add_follow_up(root, a.text, split_refs(a.refs))
+
+
+def add_follow_up(root, text, refs):
+    return append_entry(root, "FU", [("text", text), ("refs", refs), ("status", "open"), ("closed", None)])
 
 
 def cmd_new_decision(root, a):
@@ -301,26 +321,51 @@ def set_validation(path, state, evidence, attachments):
     ye.edit(path, None, change, lambda d: d.get("status") == state)
 
 
-def cmd_close(root, a, name="pending.yaml"):
-    """Close item `a.id` of root/<name>: status and closed date (and link), as pending.yaml and the
-    follow-ups.yaml of a closed task share them."""
-    path = os.path.join(root, name)
-    lines = ye.read_lines(path) if os.path.isfile(path) else []
-    blocks = ye.item_blocks(lines, "id", a.id)
-    if len(blocks) != 1:
-        raise Refusal("%s is not defined in %s" % (a.id, name))
-    start, end, indent = blocks[0]
-    current = next(i for i in yamlio.parse("".join(lines), path) if i.get("id") == a.id).get("status")
-    if current in ("done", "dropped"):
-        raise Refusal("%s is already %s" % (a.id, current))
-    ye.set_key(lines, start, end, indent, "status", a.status)
-    end = ye.block_end(lines, start, indent - 2)
-    ye.set_key(lines, start, end, indent, "closed", yamlio.today(), after="status")
-    if a.link:
+def open_item(path, ident):
+    """The open entry `ident` of a pending.yaml or follow-ups.yaml; refused when missing or already ended."""
+    name = os.path.basename(path)
+    found = [i for i in yamlio.load(path, []) or [] if isinstance(i, dict) and i.get("id") == ident]
+    if len(found) != 1:
+        raise Refusal("%s is not defined in %s" % (ident, name))
+    if found[0].get("status") in ("done", "dropped"):
+        raise Refusal("%s is already %s" % (ident, found[0]["status"]))
+    return found[0]
+
+
+def end_item(path, ident, state, extra=None):
+    """Set the open entry `ident` to `state` with today's `closed`, then the (key, value) `extra`."""
+    open_item(path, ident)
+    lines = ye.read_lines(path)
+    start, end, indent = ye.item_blocks(lines, "id", ident)[0]
+    fields = [("status", state, None), ("closed", yamlio.today(), "status")]
+    if extra:
+        fields.append((extra[0], ye.scalar(extra[1]), "closed"))
+    for key, value, after in fields:
+        ye.set_key(lines, start, end, indent, key, value, after=after)
         end = ye.block_end(lines, start, indent - 2)
-        ye.set_key(lines, start, end, indent, "link", ye.scalar(a.link), after="closed")
-    ye.write_lines(path, lines, lambda d: any(i.get("id") == a.id and i.get("status") == a.status for i in d))
+    ye.write_lines(path, lines, lambda d: any(i.get("id") == ident and i.get("status") == state for i in d))
+
+
+def cmd_close(root, a):
+    """Close item `a.id` in the file its prefix names (ITEM_FILE): status and closed date (and link)."""
+    name = ITEM_FILE.get(a.id.split("-")[0])
+    if not name:
+        raise Refusal("%s is neither a P-n nor an FU-n" % a.id)
+    end_item(os.path.join(root, name), a.id, a.status, ("link", a.link) if a.link else None)
     return "%s %s" % (a.id, a.status)
+
+
+def cmd_defer(root, a):
+    """Turn open pending item `a.id` into a follow-up with its action and refs, and drop it naming the new id."""
+    if not a.id.startswith("P-"):
+        raise Refusal("%s is not a P-n" % a.id)
+    path = os.path.join(root, ITEM_FILE["P"])
+    item = open_item(path, a.id)
+    if not str(item.get("action") or "").strip():
+        raise Refusal("%s has no 'action' to defer: write it in pending.yaml first" % a.id)
+    follow_up = add_follow_up(root, item["action"], item.get("refs") or [])
+    end_item(path, a.id, "dropped", ("deferred_to", follow_up))
+    return "%s dropped, deferred to %s" % (a.id, follow_up)
 
 
 DEFAULT_TARGET = "main"
@@ -439,21 +484,30 @@ def cmd_abandon(root, a):
     return "abandoned: %s; dropped %s" % (today, ", ".join(dropped) or "nothing")
 
 
-def cmd_consolidate(root, a, sources_digest):
-    """Stamp brief.md's date and the digest of its sources; `sources_digest(root)` is status.py's."""
+def cmd_consolidate(root, a, task, sources_digest):
+    """Write brief.md's generated blocks and stamp its date and the digest of its sources, or refuse and write nothing.
+
+    `task` is a load of the task, `sources_digest(root)` status.py's. The ids are read once the blocks are
+    written, so what an old block cites refuses nothing."""
     path = os.path.join(root, "brief.md")
     if not os.path.isfile(path):
         raise Refusal("brief.md does not exist yet: write it from templates/brief.md first")
-    lines = ye.read_lines(path)
+    raw = task.model.raw(path)
+    nl = brief.line_ending(raw)
+    lines = raw.splitlines(True)
     close = ye.header_end(lines)
     if close is None:
         raise Refusal("brief.md has no YAML header")
     if close == -1:
         raise Refusal("brief.md header is not closed")
-    head = lines[1:close]
+    head = [line.replace("\r\n", "\n") for line in lines[1:close]]  # ye edits LF lines
     ye.put(head, "date", yamlio.today())
     ye.put(head, "sources", {g: ye.Quoted(h) for g, h in sources_digest(root).items()}, after="date")
-    lines[1:close] = head
+    lines[1:close] = [line.replace("\n", nl) for line in head]
+    text, problems = brief.write_blocks(task, "".join(lines))
+    problems = problems or checks.dead_citations(task, text)
+    if problems:
+        raise Refusal("brief.md was not written:\n%s" % "\n".join("- %s" % p for p in problems))
     with open(path, "w", encoding="utf-8", newline="") as fh:
-        fh.write("".join(lines))
+        fh.write(text)
     return "brief.md date %s, sources stamped" % yamlio.today()

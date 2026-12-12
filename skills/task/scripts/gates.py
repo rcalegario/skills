@@ -71,11 +71,11 @@ def gate(task, name, feature=None):
                     if st == "open":
                         task.fail("gate plan: %s is open (tree of %s)" % (d, req.get("id")))
                     elif st == "proposed":
-                        task.warnings.append("gate plan: %s is proposed; list it in BRIEF-4" % d)
+                        task.warnings.append("gate plan: %s is proposed; list it in the roadmap stop" % d)
     elif name == "pr":
         for item, st in task_step.unproven(task):
             task.fail("gate pr: %s is %s and has no pr_note" % (item.get("id"), st))
-        for p in task_derive.open_pending(task.pending):
+        for p in task_derive.open_entries(task.pending):
             task.warnings.append("gate pr: %s is still open" % p.get("id"))
 
 

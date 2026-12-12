@@ -6,7 +6,7 @@ Usage:
     python close.py [task-dir] retro
     python close.py [task-dir] preview [--exclude GLOB]...
     python close.py [task-dir] archive [--exclude GLOB]...
-    python close.py [task-dir] write [--follow-up TEXT]...
+    python close.py [task-dir] write
     python close.py [task-dir] remove
     python close.py <closed-dir> restore
     python close.py [--home DIR] --open-items
@@ -15,9 +15,9 @@ Usage:
 `check` lists everything still open in the task, one `OPEN:` line each, and exits 1 when there is any:
 a README repo that still has a worktree, a PR or local branch not in its target (asked of gh and git now,
 even when the README records `merged`; not asked of an abandoned task), a decision open or proposed,
-a validation neither passed nor dropped (an item's pr_note does not excuse it), and each failure of the
-status.py checks. Open pending items do not hold it: they move with the closed task. Exits 0 when nothing is open, 2 on a folder that
-is not a task. The folder layout is in ../reference/format.md.
+a validation neither passed nor dropped (an item's pr_note does not excuse it), a pending item
+still open (an abandoned task's too), and each failure of the status.py checks. An open follow-up does not hold it.
+Exits 0 when nothing is open, 2 on a folder that is not a task. The folder layout is in ../reference/format.md.
 
 `retro` prints, per judge category, the owner's agreement with the judge in this task and in every
 task of the home, and the misses among the last answers; it writes nothing. Exit 1 on an invalid autonomy.yaml.
@@ -31,8 +31,9 @@ content named <sha256><suffix> (already compressed suffixes stored, the rest def
 files.zip.part, and manifest.yaml mapping every path to its entry; an existing files.zip is refused.
 
 `write`, after archive and on a committed task folder, writes ../closed/<task>/closed.md: the header from the
-README and the features, the timeline from the journal, TODO under Summary and Lessons, and the restore command; pending.yaml with the open P-n; follow-ups.yaml
-with one FU-n per --follow-up; and a copy of judge.yaml when the task has one, for later retros.
+README and the features, the timeline from the journal, TODO under Summary and Lessons, and the restore command; follow-ups.yaml
+with the open FU-n, ids unchanged; and a copy of judge.yaml when the task has one, for later retros. It refuses a task
+with an open pending item.
 
 `remove`, once closed.md has no TODO line, the closed folder is committed and files.zip holds every manifest
 entry with its sha256, runs git rm -r on the task folder, deletes what is left of it and commits the removal.
@@ -79,6 +80,7 @@ def still_open(task) -> list[str]:
             if dec.get("status") in OPEN_DECISION]
     out += [f"{v} is {val.get('status')}" for v, val in sorted(task.validations.items())
             if val.get("status") not in CLOSED_VALIDATION]
+    out += closing.open_pending(task)
     task.check()
     return out + list(task.failures)
 
@@ -138,8 +140,8 @@ def print_lines(lines_of: Callable[[], list[str]]) -> int:
     return 0
 
 
-def cmd_write(root: str, args: argparse.Namespace) -> int:
-    return print_lines(lambda: closing.write(status.Task(root), args.follow_up))
+def cmd_write(root: str, _args: argparse.Namespace) -> int:
+    return print_lines(lambda: closing.write(status.Task(root)))
 
 
 def cmd_remove(root: str, _args: argparse.Namespace) -> int:
@@ -181,8 +183,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ("preview", "archive"):
         sub.add_parser(name).add_argument("--exclude", action="append", default=[], metavar="GLOB",
                                           help="drop the files whose task-relative path matches (repeatable)")
-    sub.add_parser("write").add_argument("--follow-up", action="append", default=[], metavar="TEXT",
-                                         help="a follow-up for follow-ups.yaml (repeatable)")
+    sub.add_parser("write")
     sub.add_parser("remove")
     sub.add_parser("restore", help="the folder argument is the closed folder, closed/<task>")
     return ap

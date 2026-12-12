@@ -11,7 +11,7 @@ FEEDBACK_FILE = "steps/feedback.md"
 DASHLESS = "MFT"  # milestone, feature and task ids carry no dash: F2.1, not F-2.1
 CONTINUE = re.compile(r"(continu|seguir|segue|parou|paramos|onde estamos|retom|resume|pr[oó]xim|next|"
                       r"o q(?:ue)? (?:est[aá] )?falt|what.?s (?:left|missing)|pode ir|vamos l[aá])", re.I)
-ITEM = re.compile(r"(?<![\w-])(?:(AC)-?(\d+(?:\.\d+)*)|([DVPJRX])-?(\d+)|([%s])(\d+(?:\.\d+)*))(?![\w-])"
+ITEM = re.compile(r"(?<![\w-])(?:(AC)-?(\d+(?:\.\d+)*)|(FU|[DVPJRX])-?(\d+)|([%s])(\d+(?:\.\d+)*))(?![\w-])"
                   % DASHLESS, re.I)
 PR_WORDS = re.compile(r"(coment[aá]ri|comment|copilot|\bCI\b|pipeline|nova base|new base|rebase|conflit|conflict|"
                       r"github action|workflow run)", re.I)
@@ -19,7 +19,7 @@ GENERIC_FEEDBACK = re.compile(r"(review|\bchecks?\b|\bbase\b|falh|fail)", re.I)
 PR_REF = re.compile(r"(?:\bPR\s*#?\d+|#\d{2,}|/pull/\d+|\bpull request\b|\bPRs?\b)", re.I)
 QUESTION = re.compile(r"\?|^\W*(?:me )?(?:explica|como|por ?qu[eê]|qual|quais|quando|o que [eé]|why|how|what|which|"
                       r"explain)\b", re.I)
-KINDS = {"AC": "requirement", "D": "decision", "V": "validation", "P": "pending", "J": "journal", "R": "finding",
+KINDS = {"AC": "requirement", "D": "decision", "V": "validation", "P": "pending", "FU": "follow-up", "J": "journal", "R": "finding",
          "X": "item", "M": "milestone", "F": "feature", "T": "task"}
 
 

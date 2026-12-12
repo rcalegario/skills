@@ -11,7 +11,7 @@ import yaml
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import status  # noqa: E402
 import task as task_cli  # noqa: E402
-from test_status import ACS, D01, D02, MAIN_README, V01, open_items, requirements, write  # noqa: E402
+from test_status import ACS, D01, D02, MAIN_README, V01, obsolete_task, open_items, requirements, superseded, write  # noqa: E402
 from lib import fakegh, fakegit  # noqa: E402  (on sys.path through task.py)
 
 TODAY = datetime.date.today().isoformat()
@@ -151,6 +151,22 @@ def test_new_pending_numbers_and_opens_the_item(folder):
     assert items[0] == {"id": "P-1", "with": ["ana", "team"], "action": "Ask about the lock",
                         "refs": ["D-01"], "status": "open"}
     assert text(folder, "pending.yaml").startswith("# pending\n")
+
+
+def test_new_follow_up_numbers_and_opens_the_item(folder):
+    assert not (folder / "follow-ups.yaml").exists()
+    assert run(folder, "new", "follow-up", "--text", "Split the archive", "--refs", "D-01,V-01") == 0
+    assert run(folder, "new", "follow-up", "--text", "Export to CSV: too") == 0
+    assert load(folder, "follow-ups.yaml") == [
+        {"id": "FU-1", "text": "Split the archive", "refs": ["D-01", "V-01"], "status": "open", "closed": None},
+        {"id": "FU-2", "text": "Export to CSV: too", "refs": [], "status": "open", "closed": None}]
+
+
+@pytest.mark.parametrize("given", ["", "  \n"])
+def test_new_follow_up_refuses_an_empty_text(folder, capsys, given):
+    assert run(folder, "new", "follow-up", "--text", given) == 1
+    assert "ERROR: a follow-up needs --text" in capsys.readouterr().out
+    assert not (folder / "follow-ups.yaml").exists()
 
 
 def test_new_decision_takes_the_next_id_and_links_to_its_parent(folder):
@@ -568,6 +584,83 @@ def test_close_stamps_the_pending_item(folder):
     assert (p["status"], str(p["closed"]), p["link"]) == ("done", TODAY, "https://example.com/c/1")
 
 
+def test_close_stamps_the_follow_up(folder):
+    run(folder, "new", "pending", "--with", "ana", "--action", "Ask")
+    for name in ("First", "Second", "Third"):
+        run(folder, "new", "follow-up", "--text", name)
+    pending = text(folder, "pending.yaml")
+    assert run(folder, "close", "FU-1", "--link", "https://example.com/c/1") == 0
+    assert run(folder, "close", "FU-2", "--status", "dropped") == 0
+    first, second, third = load(folder, "follow-ups.yaml")
+    assert (first["status"], str(first["closed"]), first["link"]) == ("done", TODAY, "https://example.com/c/1")
+    assert (second["status"], str(second["closed"])) == ("dropped", TODAY) and "link" not in second
+    assert (third["status"], third["closed"]) == ("open", None)
+    assert text(folder, "pending.yaml") == pending
+
+
+def test_close_refuses_an_unknown_or_closed_follow_up(folder, capsys):
+    assert run(folder, "close", "FU-1") == 1
+    assert "ERROR: FU-1 is not defined in follow-ups.yaml" in capsys.readouterr().out
+    assert not (folder / "follow-ups.yaml").exists()
+    run(folder, "new", "follow-up", "--text", "First")
+    run(folder, "close", "FU-1")
+    before = text(folder, "follow-ups.yaml")
+    capsys.readouterr()
+    assert run(folder, "close", "FU-1", "--status", "dropped") == 1
+    assert "ERROR: FU-1 is already done" in capsys.readouterr().out
+    assert text(folder, "follow-ups.yaml") == before
+
+
+def test_defer_turns_a_pending_item_into_a_follow_up(folder, capsys):
+    run(folder, "new", "follow-up", "--text", "First")
+    run(folder, "new", "pending", "--with", "ana", "--action", "Split the archive", "--refs", "D-01,V-01")
+    run(folder, "new", "pending", "--with", "me", "--action", "Stays")
+    capsys.readouterr()
+    assert run(folder, "defer", "P-1") == 0
+    assert "P-1 dropped, deferred to FU-2" in capsys.readouterr().out
+    deferred, other = load(folder, "pending.yaml")
+    assert (deferred["status"], str(deferred["closed"]), deferred["deferred_to"]) == ("dropped", TODAY, "FU-2")
+    assert deferred["with"] == ["ana"] and other["status"] == "open"
+    assert load(folder, "follow-ups.yaml")[1] == {
+        "id": "FU-2", "text": "Split the archive", "refs": ["D-01", "V-01"], "status": "open", "closed": None}
+
+
+@pytest.mark.parametrize("ident, error", [
+    ("P-9", "P-9 is not defined in pending.yaml"),
+    ("P-1", "P-1 is already done"),
+    ("FU-1", "FU-1 is not a P-n"),
+    ("D-01", "D-01 is not a P-n"),
+])
+def test_defer_refuses_what_is_not_an_open_pending_item(folder, capsys, ident, error):
+    run(folder, "new", "pending", "--with", "ana", "--action", "Ask")
+    run(folder, "close", "P-1")
+    run(folder, "new", "follow-up", "--text", "First")
+    before = text(folder, "pending.yaml"), text(folder, "follow-ups.yaml")
+    capsys.readouterr()
+    assert run(folder, "defer", ident) == 1
+    assert "ERROR: " + error in capsys.readouterr().out
+    assert (text(folder, "pending.yaml"), text(folder, "follow-ups.yaml")) == before
+
+
+@pytest.mark.parametrize("action", ["", "  action: ''\n", "  action: '  '\n"])
+def test_defer_refuses_a_pending_item_with_no_action(folder, capsys, action):
+    run(folder, "new", "follow-up", "--text", "First")
+    (folder / "pending.yaml").write_text("- id: P-1\n  with: [ana]\n%s  refs: []\n  status: open\n" % action,
+                                         encoding="utf-8")
+    before = text(folder, "pending.yaml"), text(folder, "follow-ups.yaml")
+    capsys.readouterr()
+    assert run(folder, "defer", "P-1") == 1
+    assert "ERROR: P-1 has no 'action' to defer" in capsys.readouterr().out
+    assert (text(folder, "pending.yaml"), text(folder, "follow-ups.yaml")) == before
+
+
+def test_close_refuses_an_id_of_another_kind(folder, capsys):
+    before = text(folder, "pending.yaml")
+    assert run(folder, "close", "D-01") == 1
+    assert "ERROR: D-01 is neither a P-n nor an FU-n" in capsys.readouterr().out
+    assert text(folder, "pending.yaml") == before
+
+
 def test_consolidate_stamps_the_date_and_the_sources(folder):
     write(folder, "context/now.md", "---\ncode: NOW\n---\n\n## NOW-1 Today\n")
     write(folder, "brief.md", "---\ndate: 2026-01-01   # last consolidation\n---\n# Brief\n" + BRIEF_BODY)
@@ -587,7 +680,6 @@ def test_consolidate_replaces_an_old_sources_map(folder):
     head = yaml.safe_load(text(folder, "brief.md").split("---\n")[1])
     assert head["sources"] == status.sources_digest(str(folder))
     assert head["title"] == "b" and head["code"] == "BRIEF"
-    assert status.Task(str(folder)).step()["reason"] != "brief.md has no sources"
 
 
 def test_consolidate_quotes_a_hash_made_only_of_digits(folder, monkeypatch):
@@ -670,13 +762,72 @@ def test_validate_replaces_attachments_written_as_an_unindented_list(folder):
     assert load(folder, path)["attachments"] == ["new.png"]
 
 
-# ---------------------------------------------------------------- the generated blocks of the brief
+# ---------------------------------------------------------------- the brief consolidate writes
 
-HAND = "---\ncode: BRIEF\ndate: 2026-11-12\n---\n\n# b\n" + requirements(REQUIREMENTS) + "\n## BRIEF-3 Path\n\nSteps.\n\n## BRIEF-4 Open items\n\n- Follow-up by hand.\n"
+HAND = "---\ncode: BRIEF\ndate: 2026-11-12\n---\n\n# b\n" + requirements(REQUIREMENTS) + "\n## BRIEF-3 Path\n\nSteps.\n\n## BRIEF-4 Open items\n\n- A note by hand.\n"
+BARE = HAND.replace(requirements(REQUIREMENTS), "\n## BRIEF-2 Target\n\nWhere it departs, by hand.\n")
 
 
-def block_of(root):
-    return status.generated_block(text(root, "brief.md"), "open-items")
+def raw(root):
+    return (root / "brief.md").read_bytes().decode("utf-8")
+
+
+def body_of(brief):
+    """A brief without its YAML header, which consolidate stamps."""
+    return re.split(r"(?m)^---\r?\n", brief, maxsplit=2)[2]
+
+
+def block_of(root, name="open-items"):
+    """What block `name` holds after a consolidate."""
+    assert run(root, "consolidate") == 0
+    return re.search(r"<!-- task:generated %s -->\n(.*?)\n<!-- /task:generated -->" % name, text(root, "brief.md"), re.S).group(1)
+
+
+def refused(root, capsys, brief):
+    """The errors consolidate prints for this brief, which it leaves as it was, with no note either."""
+    (root / "brief.md").write_bytes(brief.encode("utf-8"))
+    notes = text(root, "journal.yaml")
+    capsys.readouterr()
+    assert run(root, "consolidate", "--note", "Brief written") == 1
+    assert raw(root) == brief and text(root, "journal.yaml") == notes
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "ERROR: brief.md was not written:"
+    return out[1:]
+
+
+@pytest.mark.parametrize("nl", ["\n", "\r\n"])
+def test_consolidate_stamps_and_writes_both_blocks(folder, nl):
+    (folder / "brief.md").write_bytes(BARE.replace("\n", nl).encode("utf-8"))
+    assert run(folder, "consolidate") == 0
+    want = BARE.replace("## BRIEF-2 Target\n\n", "## BRIEF-2 Target\n\n<!-- task:generated requirements -->\n"
+                        "- **AC-1** The build produces a template.\n  - AC-1.1 (D-01) a separate template exists\n"
+                        "<!-- /task:generated -->\n\n")
+    want = want.replace("## BRIEF-4 Open items\n\n", "## BRIEF-4 Open items\n\n<!-- task:generated open-items -->\n"
+                        "None: no decision is open or proposed and no pending item is open.\n<!-- /task:generated -->\n\n")
+    assert body_of(raw(folder)) == body_of(want).replace("\n", nl)
+    assert raw(folder).count("\n") == raw(folder).count(nl)  # the stamped header too
+    head = yaml.safe_load(raw(folder).split("---")[1])
+    assert str(head["date"]) == TODAY and head["sources"] == status.sources_digest(str(folder))
+    before = raw(folder)
+    assert run(folder, "consolidate") == 0
+    assert raw(folder) == before
+
+
+def test_no_other_command_touches_the_brief(folder):
+    old = HAND.replace("a separate template exists", "an older text")
+    (folder / "brief.md").write_bytes(old.encode("utf-8"))
+    for command in (["sync"],
+                    ["journal", "--type", "note", "--text", "x"],
+                    ["new", "pending", "--with", "PO", "--action", "Ask"],
+                    ["new", "follow-up", "--text", "Later"],
+                    ["new", "decision", "lock", "--title", "Lock", "--question", "Which?", "--born-from", "D-01",
+                     "--discuss-with", "me"],
+                    ["decide", "D-02", "--decision", "A lock", "--why", "Simple"],
+                    ["drop", "D-02", "--why", "Gone"],
+                    ["validate", "V-01", "--status", "passed", "--evidence", "Seen"],
+                    ["close", "P-1"]):
+        assert run(folder, *command) == 0, command
+        assert raw(folder) == old, command
 
 
 def test_open_items_block_follows_decisions_and_pending(folder):
@@ -685,138 +836,74 @@ def test_open_items_block_follows_decisions_and_pending(folder):
     assert block_of(folder) == "**PO**\n- P-1 (pending) Ask for the snapshot\n\n**me**\n- P-1 (pending) Ask for the snapshot"
     assert run(folder, "new", "decision", "lock", "--title", "Lock", "--question", "Which?",
                "--born-from", "D-01", "--discuss-with", "me") == 0
-    assert block_of(folder) == ("**PO**\n- P-1 (pending) Ask for the snapshot\n\n"
-                                "**me**\n- D-02 (open) Lock\n- P-1 (pending) Ask for the snapshot")
     assert run(folder, "new", "validation", "lock", "--title", "Lock holds", "--how", "Two clones",
                "--expected", "Second fails", "--decides", "D-02") == 0
-    assert "- D-02 (open) Lock - awaiting spike V-02" in block_of(folder)
-    assert run(folder, "decide", "D-02", "--decision", "A file lock", "--proposed") == 0
-    assert "- D-02 (proposed) Lock - awaiting spike V-02" in block_of(folder)
+    assert block_of(folder) == ("**PO**\n- P-1 (pending) Ask for the snapshot\n\n"
+                                "**me**\n- D-02 (open) Lock - awaiting spike V-02\n- P-1 (pending) Ask for the snapshot")
     assert run(folder, "validate", "V-02", "--status", "passed", "--evidence", "Seen") == 0
     assert run(folder, "decide", "D-02", "--decision", "A file lock", "--why", "Spike V-02") == 0
     assert run(folder, "close", "P-1") == 0
     assert block_of(folder) == status.NOTHING_OPEN
 
 
-def test_open_items_block_is_inserted_under_brief_4(folder):
+def test_requirements_block_follows_acs(folder):
     write(folder, "brief.md", HAND)
-    assert run(folder, "sync") == 0
-    assert text(folder, "brief.md") == HAND.replace(
-        "## BRIEF-4 Open items\n\n",
-        "## BRIEF-4 Open items\n\n<!-- task:generated open-items -->\n%s\n<!-- /task:generated -->\n\n"
-        % status.NOTHING_OPEN)
-    before = text(folder, "brief.md")
-    assert run(folder, "sync") == 0
-    assert text(folder, "brief.md") == before
+    write(folder, "acs.yaml", ACS.replace("a separate template exists", "a template exists"))
+    assert block_of(folder, "requirements") == REQUIREMENTS.replace("a separate template exists", "a template exists")
 
 
-def test_open_items_sync_keeps_the_hand_text_byte_for_byte(folder):
+def test_consolidate_keeps_the_hand_text_byte_for_byte(folder):
     head = HAND.replace("\n", "\r\n").replace("Steps.", "Steps é não.  ") + "\r\n"
     tail = "\r\n\r\nNotes out of scope, no final newline"
     stale = "<!-- task:generated open-items -->\r\n**x**\r\n- D-09 (open) gone\r\n<!-- /task:generated -->"
     (folder / "brief.md").write_bytes((head + stale + tail).encode("utf-8"))
-    assert run(folder, "new", "pending", "--with", "PO", "--action", "Ask") == 0
-    data = (folder / "brief.md").read_bytes().decode("utf-8")
-    assert data.startswith(head) and data.endswith(tail)
-    assert data[len(head):len(data) - len(tail)] == (
-        "<!-- task:generated open-items -->\r\n**PO**\r\n- P-1 (pending) Ask\r\n<!-- /task:generated -->")
+    assert run(folder, "consolidate") == 0
+    assert body_of(raw(folder)) == body_of(head) + (
+        "<!-- task:generated open-items -->\r\n%s\r\n<!-- /task:generated -->" % status.NOTHING_OPEN) + tail
 
 
-def test_open_items_without_brief_4_heading_or_brief(folder, capsys):
-    no_heading = HAND.split("## BRIEF-4")[0]
-    write(folder, "brief.md", no_heading)
-    assert run(folder, "sync") == 1
-    assert text(folder, "brief.md") == no_heading
-    assert "FAIL: brief.md: no BRIEF-4 heading to hold the open-items block" in capsys.readouterr().out
-    (folder / "brief.md").unlink()
-    assert run(folder, "sync") == 0
-    assert not (folder / "brief.md").exists()
-
-
-def test_open_items_block_is_inserted_with_the_brief_line_endings(folder):
-    crlf = HAND.replace("\n", "\r\n")
-    (folder / "brief.md").write_bytes(crlf.encode("utf-8"))
-    assert run(folder, "sync") == 0
-    assert (folder / "brief.md").read_bytes().decode("utf-8") == crlf.replace(
-        "## BRIEF-4 Open items\r\n\r\n",
-        "## BRIEF-4 Open items\r\n\r\n<!-- task:generated open-items -->\r\n%s\r\n<!-- /task:generated -->\r\n\r\n"
-        % status.NOTHING_OPEN)
-
-
-def test_open_items_block_is_inserted_under_a_heading_at_the_end(folder):
+def test_consolidate_writes_under_a_heading_at_the_end(folder):
     head = HAND.split("## BRIEF-4")[0]
     (folder / "brief.md").write_bytes((head + "## BRIEF-4 Open items").encode("utf-8"))
-    assert run(folder, "sync") == 0
-    assert text(folder, "brief.md") == (head + "## BRIEF-4 Open items\n\n<!-- task:generated open-items -->\n%s\n"
-                                        "<!-- /task:generated -->\n" % status.NOTHING_OPEN)
+    assert run(folder, "consolidate") == 0
+    assert body_of(raw(folder)) == body_of(head) + ("## BRIEF-4 Open items\n\n<!-- task:generated open-items -->\n%s\n"
+                                                    "<!-- /task:generated -->\n" % status.NOTHING_OPEN)
 
 
-def test_open_items_markers_on_one_line_are_rewritten(folder):
-    write(folder, "brief.md", HAND.replace("- Follow-up by hand.\n",
+def test_consolidate_rewrites_markers_on_one_line(folder):
+    write(folder, "brief.md", HAND.replace("- A note by hand.\n",
                                            "<!-- task:generated open-items --><!-- /task:generated -->\n"))
-    assert run(folder, "sync") == 0
     assert block_of(folder) == status.NOTHING_OPEN
-    assert text(folder, "brief.md").endswith(
-        "<!-- task:generated open-items -->\n%s\n<!-- /task:generated -->\n" % status.NOTHING_OPEN)
 
 
-def requirements_of(root):
-    return status.generated_block(text(root, "brief.md"), "requirements")
+def test_consolidate_refuses_a_brief_that_cannot_hold_its_blocks(folder, capsys):
+    assert refused(folder, capsys, HAND.split("## BRIEF-4")[0]) == ["- no BRIEF-4 heading to hold the open-items block"]
+    assert refused(folder, capsys, "---\ncode: BRIEF\n---\n\n# b\n") == [
+        "- no BRIEF-2 heading to hold the requirements block", "- no BRIEF-4 heading to hold the open-items block"]
+    unclosed = HAND.replace("<!-- /task:generated -->\n\n## BRIEF-3", "\nBy hand.\n\n## BRIEF-3", 1)
+    assert refused(folder, capsys, unclosed) == ["- block requirements has no end marker"]
 
 
-def test_requirements_block_follows_acs(folder):
-    write(folder, "brief.md", HAND)
-    write(folder, "acs.yaml", ACS + "- id: X-1\n  text: \"Beyond the base text\"\n  requirements:\n"
-          "    - id: X-1.1\n      text: \"kept\"\n      decision: D-01\n      validations: [V-01]\n")
-    assert run(folder, "sync") == 0
-    assert requirements_of(folder) == REQUIREMENTS + "\n- **X-1** Beyond the base text\n  - X-1.1 (D-01) kept"
-    write(folder, "acs.yaml", ACS.replace("a separate template exists", "a template exists"))
-    assert run(folder, "new", "pending", "--with", "PO", "--action", "Ask") == 0
-    assert requirements_of(folder) == REQUIREMENTS.replace("a separate template exists", "a template exists")
+def test_consolidate_refuses_ids_that_no_longer_hold(folder, capsys):
+    obsolete_task(folder)
+    write(folder, "decisions/D-06-to-gone.yaml", superseded("D-06", "D-05"))
+    write(folder, "decisions/D-07-loop.yaml", superseded("D-07", "D-08"))
+    write(folder, "decisions/D-08-loop.yaml", superseded("D-08", "D-07"))
+    write(folder, "acs.yaml", ACS + "- id: X-1\n  text: extra\n  status: dropped\n  requirements:\n"
+          "    - id: X-1.1\n      text: gone\n      decision: D-05\n      validations: [V-01]\n")
+    brief = HAND + "\nSee D-01, D-03, D-04, D-05, D-06, D-07, D-99, X-1, X-1.1, AC-1, AC-1.1, V-01 and BRIEF-3.\n"
+    assert refused(folder, capsys, brief) == [
+        "- cites D-03, superseded by D-04", "- cites D-05, which is dropped",
+        "- cites D-06, superseded by D-05, which is dropped", "- cites D-07, which is superseded",
+        "- cites D-99, which does not exist", "- cites X-1, which is dropped", "- cites X-1.1, whose item X-1 is dropped"]
 
 
-def test_requirements_block_is_inserted_under_brief_2(folder):
-    synced = HAND.replace("## BRIEF-4 Open items\n\n", "## BRIEF-4 Open items\n\n" + open_items(status.NOTHING_OPEN)
-                          .split("\n\n", 1)[1] + "\n")
-    bare = synced.replace(requirements(REQUIREMENTS), "\n## BRIEF-2 Target\n\nWhere it departs, by hand.\n")
-    write(folder, "brief.md", bare)
-    assert run(folder, "sync") == 0
-    assert text(folder, "brief.md") == synced.replace(
-        "<!-- /task:generated -->\n\n## BRIEF-3", "<!-- /task:generated -->\n\nWhere it departs, by hand.\n\n## BRIEF-3", 1)
-    crlf = bare.replace("\n", "\r\n")
-    (folder / "brief.md").write_bytes(crlf.encode("utf-8"))
-    assert run(folder, "sync") == 0
-    data = (folder / "brief.md").read_bytes().decode("utf-8")
-    assert data == crlf.replace("## BRIEF-2 Target\r\n\r\n", "## BRIEF-2 Target\r\n\r\n<!-- task:generated requirements -->\r\n"
-                                + REQUIREMENTS.replace("\n", "\r\n") + "\r\n<!-- /task:generated -->\r\n\r\n")
-
-
-def test_requirements_without_brief_2_heading(folder, capsys):
-    no_heading = HAND.replace(requirements(REQUIREMENTS), "").replace("- Follow-up by hand.\n", "")
-    write(folder, "brief.md", no_heading)
-    assert run(folder, "sync") == 1
-    assert requirements_of(folder) is None and "## BRIEF-2" not in text(folder, "brief.md")
-    assert status.generated_block(text(folder, "brief.md"), "open-items") == status.NOTHING_OPEN
-    assert "FAIL: brief.md: no BRIEF-2 heading to hold the requirements block" in capsys.readouterr().out
-
-
-def test_sync_never_deletes_text_after_a_block_without_its_end_marker(folder, capsys):
-    broken = HAND.replace("<!-- /task:generated -->\n\n## BRIEF-3", "\nBy hand.\n\n## BRIEF-3", 1)
-    broken = broken.replace("- Follow-up by hand.\n", open_items(status.NOTHING_OPEN).split("\n\n", 1)[1])
-    write(folder, "brief.md", broken)
-    assert run(folder, "sync") == 1
-    assert text(folder, "brief.md") == broken
-    assert "FAIL: brief.md: block requirements has no end marker (fix it by hand)" in capsys.readouterr().out
-
-
-def test_sync_inserts_both_blocks_into_a_brief_with_neither(folder):
-    bare = HAND.replace(requirements(REQUIREMENTS), "\n## BRIEF-2 Target\n")
-    want = HAND.replace("## BRIEF-4 Open items\n\n", "## BRIEF-4 Open items\n\n" + open_items(status.NOTHING_OPEN)
-                        .split("\n\n", 1)[1] + "\n")
-    for nl in ("\n", "\r\n"):
-        (folder / "brief.md").write_bytes(bare.replace("\n", nl).encode("utf-8"))
-        assert run(folder, "sync") == 0
-        assert (folder / "brief.md").read_bytes().decode("utf-8") == want.replace("\n", nl)
+def test_an_old_block_never_refuses_the_brief(folder):
+    obsolete_task(folder)
+    write(folder, "brief.md", HAND.replace("AC-1.1 (D-01)", "AC-1.1 (D-02)").replace(
+        "- A note by hand.\n", "<!-- task:generated open-items -->\n**me**\n- D-05 (open) Gone\n<!-- /task:generated -->\n"))
+    run(folder, "consolidate")  # its exit code is the folder's: the loose decisions of obsolete_task may fail the checks
+    assert "D-02" not in raw(folder) and "D-05" not in raw(folder)
 
 
 # task.py merged: records when every PR or local branch reached its target.
@@ -1022,6 +1109,23 @@ def test_abandon_records_the_reason_and_drops_what_is_open(tmp_path, capsys):
 SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def skill_text(*parts, skill="task"):
+    """The text of a file of this skill, or of its sibling `skill`."""
+    with open(os.path.join(os.path.dirname(SKILL_DIR), skill, *parts), encoding="utf-8") as f:
+        return f.read()
+
+
+def step_text(name, skill="task"):
+    """The text of steps/<name>.md of this skill, or of its sibling `skill`."""
+    return skill_text("steps", "%s.md" % name, skill=skill)
+
+
+def numbered_step(text, number):
+    """The numbered step `number` of a step text, up to the next one."""
+    return re.split(r"^%d\. " % (number + 1), re.split(r"^%d\. " % number, text, maxsplit=1, flags=re.M)[1],
+                    maxsplit=1, flags=re.M)[0]
+
+
 def router_section(heading):
     """The lines of SKILL.md under `## <heading>`, up to the next `## ` heading."""
     text = open(os.path.join(SKILL_DIR, "SKILL.md"), encoding="utf-8").read()
@@ -1051,6 +1155,25 @@ def test_router_has_free_text_table():
     assert "write nothing unless the answer brings a new fact, which goes to `context/` and the journal" in section
     resume = open(os.path.join(SKILL_DIR, "steps", "resume.md"), encoding="utf-8").read()
     assert '`status.py <target> --text "' in resume and "Free text" in resume
+
+
+@pytest.mark.parametrize("step", ["decide", "plan", "review", "feedback"])
+def test_steps_propose_a_follow_up_for_an_improvement(step):
+    text_of = open(os.path.join(SKILL_DIR, "steps", "%s.md" % step), encoding="utf-8").read()
+    lines = [line for line in text_of.splitlines() if "task.py new follow-up" in line]
+    assert lines and all("improvement" in line and "propose" in line for line in lines), step
+
+
+def test_format_tells_a_follow_up_from_a_pending_item():
+    text_of = open(os.path.join(SKILL_DIR, "reference", "format.md"), encoding="utf-8").read()
+    rows = [line for line in text_of.splitlines() if line.startswith("|")]
+    assert any(r.startswith("| `follow-ups.yaml` | YAML |") and "`FU-n`" in r for r in rows), "Files"
+    assert any(r.startswith("| `D-nn`") and "`FU-n`" in r and "follow-up" in r for r in rows), "Ids"
+    status_row = next(r for r in rows if r.startswith("| follow-up |"))
+    assert "| `follow-ups.yaml` |" in status_row and "`task.py close`" in status_row and "`close.py --close-item`" in status_row
+    where = next(line for line in text_of.splitlines() if "Where each thing goes" in line)
+    assert "what the task still lacks" in where and "pending" in where
+    assert "improvement for later" in where and "follow-up" in where
 
 
 def test_router_names_a_file_for_every_command():
@@ -1234,6 +1357,42 @@ def test_router_names_every_command_and_option():
         assert not absent, "the router's `%s` leaves out %s" % (command, absent)
 
 
+def test_texts_give_the_reading_of_a_request_one_home():
+    for step in ("start", "decide"):
+        line = next(line for line in step_text(step).splitlines() if "how the request was read" in line)
+        assert "`comment`" in line and "`acs.yaml`" in line and "a decision when there was a real alternative" in line, step
+    requirements = skill_text("reference", "format.md").split("## Requirements and the decision tree", 1)[1].split("\n## ", 1)[0]
+    rule = next(line for line in requirements.splitlines() if "`comment`" in line)
+    assert "how the request was read" in rule and "real alternative" in rule
+    template = skill_text("templates", "brief.md")
+    assert "departs from the base text" not in template and "follow-up" not in template
+    by_hand = next(line for line in skill_text("docs", "brief.md").splitlines() if line.startswith("BRIEF-4 starts with"))
+    assert "Hand prose" in by_hand and "follow-up" not in by_hand
+
+
+def test_only_consolidate_names_the_brief():
+    texts = [os.path.join(SKILL_DIR, folder, name) for folder in ("steps", "judge")
+             for name in os.listdir(os.path.join(SKILL_DIR, folder)) if name != "consolidate.md"]
+    naming = [path for path in texts if re.search(r"\bbrief\b", open(path, encoding="utf-8").read(), re.I)]
+    assert texts and not naming, "files naming the brief: %s" % naming
+
+
+def test_texts_offer_the_brief_on_request():
+    router = skill_text("SKILL.md")
+    flow = next(line for line in router.splitlines() if line.startswith("start ──►"))
+    assert "consolidate" not in flow and "decide ──► plan" in flow
+    row = next(line for line in router.splitlines() if line.startswith("| `consolidate` |"))
+    assert "on request" in row and "at any step" in row
+    sync = next(line for line in router.splitlines() if "`task.py <task> sync`" in line)
+    assert "brief" not in sync
+    assert "only on request" in step_text("consolidate") and "When the step is `consolidate`" not in step_text("consolidate")
+    layout = skill_text("reference", "format.md")
+    files_row = next(line for line in layout.splitlines() if line.startswith("| `brief.md` |"))
+    assert "optional" in files_row and "`status.py` also fails" not in layout
+    assert "every `task.py` command writes between" not in layout
+    assert "| `consolidate` |" not in skill_text("docs", "step.md")
+
+
 def test_router_names_next_and_the_plan_row_ends_with_it():
     router = open(os.path.join(SKILL_DIR, "SKILL.md"), encoding="utf-8").read()
     assert "`status.py <task> --next` prints only the command that opens the next session" in router
@@ -1249,6 +1408,25 @@ def test_plan_step_ends_with_the_next_command():
     assert "`flow.py roadmap --approve`" in end and "`status.py <task> --next`" in end
     assert "open a new session" in end
     assert "without starting the first feature's spec" in end
+
+
+def test_plan_step_rereads_before_the_milestones():
+    plan = step_text("plan")
+    gate, reread, roadmap = (numbered_step(plan, n) for n in (1, 2, 3))
+    assert "`status.py --gate plan`" in gate
+    assert "Proposed decisions pass" in gate and "Assumptions of the roadmap stop" in gate
+    assert "active decisions" in reread and "requirements" in reread and "together" in reread
+    assert "`steps/roadmap.md`" in roadmap, "the roadmap is drafted before the reread"
+    milestones = next(line for line in plan.splitlines() if "Milestones come from" in line)
+    assert "active decisions" in milestones and "validations" in milestones and "`roadmap.yaml`" in milestones
+
+
+def test_plan_step_shows_conflicts_as_blockers():
+    reread = numbered_step(step_text("plan"), 2)
+    assert "contradict" in reread and "no decision settles" in reread
+    assert "**Blockers** of the roadmap stop" in reread and "no file and no stop of its own" in reread
+    recorded = reread.index("a decision")
+    assert "`task.py supersede`" in reread and recorded < reread.index("before `flow.py roadmap --approve`")
 
 
 def test_pr_step_opens_a_stacked_milestone_pr():
@@ -1306,10 +1484,30 @@ def test_close_step_runs_the_retro_before_the_preview():
     assert numbered.index("close.py <task> check") < retro < numbered.index("close.py <task> preview")
     step = numbered[numbered.rindex("\n", 0, retro):numbered.index("\n", retro)]
     for needed in ("no judged stops", "its source", "**plan** stop", "names no judge category",
-                   "task.py <task> autonomy --stop <category> --mode <mode>", "--follow-up", "`JV`"):
+                   "task.py <task> autonomy --stop <category> --mode <mode>", "task.py <task> new follow-up", "`JV`"):
         assert needed in step, "the retro step of steps/close.md says nothing of %s" % needed
-    write_step = numbered[numbered.index("close.py <task> write"):]
-    assert "rubric rule" in write_step.split("\n", 1)[0], "the write step does not carry the retro's rules"
+
+
+def test_close_step_settles_pending_items_first():
+    steps = open(os.path.join(SKILL_DIR, "steps", "close.md"), encoding="utf-8").read()
+    numbered = [s for s in steps.split("\n") if s[:1].isdigit() and ". " in s[:4]]
+    check, settle = numbered[0], numbered[1]
+    assert "pending item" in check and "move with the closed task" not in steps and "move on their own" not in steps
+    for needed in ("**question**", "current state of the project", "task.py <task> close P-n", "--status dropped", "task.py <task> defer P-n"):
+        assert needed in settle, "steps/close.md does not settle an open P-n with %s" % needed
+    later = [s[:20] for s in numbered[2:] if re.search(r"task\.py <task> (?:close|defer) P-n", s)]
+    assert not later, "a later step of steps/close.md still settles a P-n"
+
+
+def test_close_step_records_follow_ups_before_write():
+    steps = open(os.path.join(SKILL_DIR, "steps", "close.md"), encoding="utf-8").read()
+    numbered = [s for s in steps.split("\n") if s[:1].isdigit() and ". " in s[:4]]
+    archive = next(s for s in numbered if s.startswith("6. **Archive.**"))
+    assert 0 < archive.index("task.py <task> new follow-up") < archive.index("commit") < archive.index("close.py <task> archive")
+    preview = next(s for s in numbered if s.startswith("4. **Preview.**"))
+    assert "open `FU-n`" in preview and "task.py <task> close FU-n" in preview
+    write_step = next(s for s in numbered if s.startswith("7. **Write.**"))
+    assert "open `FU-n`" in write_step and "ids" in write_step
 
 
 def test_close_steps_write_before_remove():
@@ -1325,18 +1523,46 @@ def test_close_steps_write_before_remove():
     remove_step = numbered[numbered.rindex("\n", 0, run_remove):run_remove]
     assert "no stop of its own" in remove_step and "approved it" in remove_step, \
         "steps/close.md does not run remove on the close stop's approval"
-    p_n, archive = numbered.index("task.py <task> close P-n` lines"), numbered.index("close.py <task> archive")
-    assert p_n < archive, "steps/close.md archives before closing the approved P-n"
     preview_step = numbered[numbered.index("close.py <task> preview"):numbered.index("\n5. ")]
-    assert "BRIEF-4" in preview_step and "follow-up" in preview_step, \
+    assert "BRIEF" not in preview_step and "follow-up" in preview_step, \
         "steps/close.md does not list the proposed follow-ups with the preview"
-    assert "current state of the project" in preview_step and "task.py <task> close P-n" in preview_step, \
+    assert "current state of the project" in preview_step and "task.py <task> close FU-n" in preview_step, \
         "steps/close.md does not check the open items against the project before carrying them on"
     assert "close.py <closed-folder> restore" in steps
     for doc, names in (("docs/close.md", ("<task> write", "<task> remove", "<closed-folder> restore")),
                        ("reference/format.md", ("closed.md", "follow-ups.yaml", "manifest.yaml", "files.zip"))):
         text = open(os.path.join(SKILL_DIR, *doc.split("/")), encoding="utf-8").read()
         assert all(n in text for n in names), "%s leaves out one of %s" % (doc, names)
+
+
+def test_review_step_takes_the_goal_from_the_roadmap():
+    review = step_text("review")
+    goal = numbered_step(review, 3)
+    assert "`--goal`" in goal and "`vision`" in goal and "`roadmap.yaml`" in goal and "one sentence" in goal
+    branch = numbered_step(review, 4)
+    assert "`--goal`" in branch and "goal sentence of step 3" in branch
+    given = next(line for line in step_text("close", "flow").splitlines() if "The goal sentence is" in line)
+    assert "`task` review gives the roadmap's `vision`" in given
+
+
+def test_review_and_pr_steps_fall_back_to_the_readme():
+    for text in (numbered_step(step_text("review"), 3), numbered_step(step_text("pr"), 1)):
+        assert "without a roadmap, the README's Problem" in text
+
+
+def test_pr_step_collects_the_roadmap_and_the_notes():
+    material = numbered_step(step_text("pr"), 1)
+    for needed in ("`status.py --pr-notes`", "`roadmap.yaml`", "PR template", "title and branch rules"):
+        assert needed in material, needed
+
+
+def test_close_step_reads_the_sources():
+    steps = step_text("close")
+    preview, fill = numbered_step(steps, 4), numbered_step(steps, 8)
+    assert "an improvement found in the work that has no `FU-n` yet" in preview
+    summary = fill.split("Summary says", 1)[1].split("Lessons says", 1)[0]
+    for source in ("README", "`acs.yaml`", "timeline"):
+        assert source in summary, source
 
 
 def test_close_step_has_one_judge_stop():
