@@ -15,8 +15,6 @@ Review of the diff between `HEAD` and a fixed point the user supplies. Each **re
 
 `--reviews` takes a comma-separated list of review names (`--reviews standards`, `--reviews spec,standards`); without it the list is `spec,standards`. The known reviews are the files in `reviews/` (`reviews/<name>.md`). When the list names a review with no file there, stop before any other step with one line: "Review stopped: unknown review `<name>` (known: <files in reviews/, without `.md`, comma-separated>)." No sub-agent starts.
 
-The list is a flag, not a positional argument, so a fixed point is never mistaken for a review name.
-
 ## Process
 
 ### 1. Pin the fixed point
