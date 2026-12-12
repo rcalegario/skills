@@ -1334,6 +1334,28 @@ def test_router_names_every_command_and_option():
         assert not absent, "the router's `%s` leaves out %s" % (command, absent)
 
 
+def test_texts_give_the_reading_of_a_request_one_home():
+    def read(*parts):
+        return open(os.path.join(SKILL_DIR, *parts), encoding="utf-8").read()
+    for step in ("start", "decide"):
+        line = next(line for line in step_text(step).splitlines() if "how the request was read" in line)
+        assert "`comment`" in line and "`acs.yaml`" in line and "a decision when there was a real alternative" in line, step
+    requirements = read("reference", "format.md").split("## Requirements and the decision tree", 1)[1].split("\n## ", 1)[0]
+    rule = next(line for line in requirements.splitlines() if "`comment`" in line)
+    assert "how the request was read" in rule and "real alternative" in rule
+    template = read("templates", "brief.md")
+    assert "departs from the base text" not in template and "follow-up" not in template
+    by_hand = next(line for line in read("docs", "brief.md").splitlines() if line.startswith("BRIEF-4 starts with"))
+    assert "Hand prose" in by_hand and "follow-up" not in by_hand
+
+
+def test_only_consolidate_names_the_brief():
+    texts = [os.path.join(SKILL_DIR, folder, name) for folder in ("steps", "judge")
+             for name in os.listdir(os.path.join(SKILL_DIR, folder)) if name != "consolidate.md"]
+    naming = [path for path in texts if re.search(r"\bbrief\b", open(path, encoding="utf-8").read(), re.I)]
+    assert texts and not naming, "files naming the brief: %s" % naming
+
+
 def test_router_names_next_and_the_plan_row_ends_with_it():
     router = open(os.path.join(SKILL_DIR, "SKILL.md"), encoding="utf-8").read()
     assert "`status.py <task> --next` prints only the command that opens the next session" in router

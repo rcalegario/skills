@@ -70,6 +70,7 @@ Each link is written in one place; `status.py` derives the reverse:
 - `born_from` is strict: "this question exists because of that choice". Influence goes in the text.
 - A context fact that threatens a decision becomes a child decision of it, not a new requirement. When the base text did not foresee the fact, say so in `consequences`.
 - A requirement's tree is its root plus every active child, recursively. `superseded` and `dropped` decisions leave the tree. Every active decision sits in some tree; anything beyond the base text goes into an `X-n` item.
+- An item's optional `comment` says how the request was read, when there was no real alternative to that reading; when there was one, it is a decision. The judge reads both.
 - The split of each item into requirements is confirmed with the user before it is written.
 
 ## Status

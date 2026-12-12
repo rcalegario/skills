@@ -6,6 +6,7 @@ After each answer, in the same turn:
 
 - write it with `task.py decide D-nn` (`--proposed` when someone in `discuss_with` other than the user must confirm; `--pr-note` when the PR must mention it); then by hand set the `title` to the choice, add the chosen and dropped `options` (in the shape of `<skill-dir>/templates/decision.yaml`) and the `context` ids the question used, and run `status.py`;
 - create the child decisions the answer opens with `task.py new decision --born-from`, and the facts it needed in `context/`. Every new decision takes `--discuss-with`: `me` when only the user decides, the person or team who must confirm otherwise;
+- when the answer says how the request was read, write it in the item's `comment` of `acs.yaml`, or in a decision when there was a real alternative;
 - add the actions with other people with `task.py new pending`;
 - for an improvement the task does not need, propose a follow-up and, on a yes, record it with `task.py new follow-up`;
 - `task.py journal`, commit.

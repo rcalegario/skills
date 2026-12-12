@@ -16,7 +16,7 @@ How it works now, in a few paragraphs, citing each context section by what it sa
 <!-- task:generated requirements -->
 <!-- /task:generated -->
 
-Written by `task.py` between the markers (each item and its requirements, with the root decision); never edit it. Below the block, by hand: what becomes true when the task is done, per item (AC-n, X-n), and where it departs from the base text. A `diff` over today's shape when the change is structural.
+Written by `task.py` between the markers (each item and its requirements, with the root decision); never edit it. Below the block, by hand: what becomes true when the task is done, per item (AC-n, X-n). A `diff` over today's shape when the change is structural.
 
 ## BRIEF-3 Path
 
@@ -27,4 +27,4 @@ How we get there: the decided approach, the order of the work, the validations t
 <!-- task:generated open-items -->
 <!-- /task:generated -->
 
-Written by `task.py` between the markers (open and proposed decisions, open pending items, by person); never edit it. Below the block, by hand: follow-ups and notes the block cannot know.
+Written by `task.py` between the markers (open and proposed decisions, open pending items, by person); never edit it. Below the block, by hand: notes the block cannot know.

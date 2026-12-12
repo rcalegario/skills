@@ -41,7 +41,7 @@ With no item or requirement left, the block holds `None: acs.yaml has no require
 
 ## Brief open items
 
-BRIEF-4 starts with a block that every `task.py` command rewrites from the decisions and `pending.yaml`: the open and proposed decisions and the open pending items, grouped by person like the Agenda of `status.py`. Hand prose (follow-ups, notes out of scope) goes below it; nothing between the markers is edited by hand.
+BRIEF-4 starts with a block that every `task.py` command rewrites from the decisions and `pending.yaml`: the open and proposed decisions and the open pending items, grouped by person like the Agenda of `status.py`. Hand prose (notes the block cannot know) goes below it; nothing between the markers is edited by hand.
 
 ```markdown
 ## BRIEF-4 Open items
