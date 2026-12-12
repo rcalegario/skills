@@ -54,6 +54,14 @@ def test_check_clean_task(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().out == "close check: nothing open\n"  # the open P-1 does not hold it
 
 
+def test_check_passes_with_an_open_follow_up(tmp_path, monkeypatch, capsys):
+    root, _ = closable(tmp_path, monkeypatch)
+    assert task_run(root, "new", "follow-up", "--text", "Split the archive", "--refs", "D-01,AC-1.1") == 0
+    capsys.readouterr()
+    assert check(root) == 0
+    assert capsys.readouterr().out == "close check: nothing open\n"
+
+
 def test_check_rechecks_merge_live(tmp_path, monkeypatch, capsys):
     root, sha = closable(tmp_path, monkeypatch, pr_state="OPEN", local_merged=False)
     capsys.readouterr()

@@ -27,6 +27,8 @@ What each requirement still misses follows its status: `discovery` the missing r
 
 `checks.py` (`closable`) holds the rules `pending.yaml` and `follow-ups.yaml` share: an entry with no or a duplicated `id`, a status outside `open`, `done` and `dropped`, or an ended one with no `closed` fails. A pending item also needs `with` and `action`, a follow-up its `text`. `task.py close` finds the file by the id's prefix (`commands.ITEM_FILE`, also used by `close.py --close-item`).
 
+An open follow-up holds nothing: `step.py`, `gates.py` and `close.py check` never read `follow-ups.yaml`. The report lists the open ones under **Follow-ups**, after the Agenda and never in it, and `--json` carries them in `follow_ups`.
+
 ## Folder layout
 
 `checks.py` (`check_layout`) fails a folder not named `YYYY-MM-DD-HHMM-<slug>`, a README with more than one `main: true`, and a folder whose parent is not the main repo. A README with no `main` is the old layout (`tasks/<slug>/`): it only warns, so old tasks keep working.

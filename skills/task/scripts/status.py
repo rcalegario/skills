@@ -258,6 +258,7 @@ class Task:
             "step": self.step(),
             "items": items, "requirements": reqs, "features": features,
             "roadmap": self.roadmap_milestones(), "spikes": spikes, "agenda": self.agenda(),
+            "follow_ups": task_derive.open_entries(self.follow_ups),
             "warnings": list(self.warnings), "failures": list(self.failures),
         }
 

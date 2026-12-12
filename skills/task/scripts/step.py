@@ -48,7 +48,7 @@ def unproven(task):
 
 def open_refs(task):
     """The ids in the refs of the open pending items."""
-    return {str(r) for p in task_derive.open_pending(task.pending) for r in as_list(p.get("refs"))}
+    return {str(r) for p in task_derive.open_entries(task.pending) for r in as_list(p.get("refs"))}
 
 
 def waits(task, ident, in_pending):

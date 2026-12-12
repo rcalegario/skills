@@ -75,7 +75,7 @@ def gate(task, name, feature=None):
     elif name == "pr":
         for item, st in task_step.unproven(task):
             task.fail("gate pr: %s is %s and has no pr_note" % (item.get("id"), st))
-        for p in task_derive.open_pending(task.pending):
+        for p in task_derive.open_entries(task.pending):
             task.warnings.append("gate pr: %s is still open" % p.get("id"))
 
 

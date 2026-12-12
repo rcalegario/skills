@@ -42,7 +42,7 @@ def render(state, statuses, roots, full=False):
 
 def render_compact(state):
     """Step, one summary line, the open requirements grouped by status and Missing, the open features,
-    then spikes and agenda without blank lines."""
+    then spikes, agenda and follow-ups without blank lines."""
     out = [step_line(state["step"]), "", summary_line(state)]
     lines = open_lines(state)
     if lines:
@@ -50,6 +50,7 @@ def render_compact(state):
     out += spike_block(state["spikes"], gap=False)
     out += agenda_block({who: [dict(e, title=short(e["title"])) for e in entries]
                          for who, entries in state["agenda"].items()}, gap=False)
+    out += follow_up_block([dict(f, text=short(f["text"])) for f in state["follow_ups"]], gap=False)
     return "\n".join(out)
 
 
@@ -120,8 +121,16 @@ def agenda_block(agenda, gap):
     return out
 
 
+def follow_up_block(follow_ups, gap):
+    """The open follow-ups, apart from the Agenda since they hold nothing; gap as in the Agenda."""
+    if not follow_ups:
+        return []
+    return ["\n# Follow-ups\n" if gap else "# Follow-ups"] + [
+        "- %s %s" % (f["id"], " ".join(str(f["text"]).split())) for f in follow_ups]
+
+
 def render_full(state, statuses, roots):
-    """Every item, requirement and feature, with the spikes and the agenda."""
+    """Every item, requirement and feature, with the spikes, the agenda and the follow-ups."""
     out = [step_line(state["step"]) + "\n"]
     out.append("# Items\n")
     out.append("| Item | Status | Requirements | Decisions decided | Validations passed |")
@@ -162,4 +171,5 @@ def render_full(state, statuses, roots):
                                                  ", ".join(feat["validations"]) or "-"))
     out += spike_block(state["spikes"], gap=True)
     out += agenda_block(state["agenda"], gap=True)
+    out += follow_up_block(state["follow_ups"], gap=True)
     return "\n".join(out)

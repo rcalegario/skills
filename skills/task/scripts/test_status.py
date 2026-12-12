@@ -233,6 +233,23 @@ def test_agenda_groups_open_items_by_person(task, capsys):
     assert "**payments-api**\n- P-1 (pending) Share the script" in out
 
 
+def test_open_follow_ups_are_listed_apart(task, capsys):
+    write(task, "pending.yaml", "- id: P-1\n  with: [PO]\n  action: Ask\n  status: open\n")
+    ended = FOLLOW_UP.replace("FU-1", "FU-2").replace("status: open\n  closed: null", "status: done\n  closed: 2026-11-12")
+    write(task, "follow-ups.yaml", FOLLOW_UP + ended)
+    for args in ((), ("--all",)):
+        assert run(task, *args) == 0
+        agenda, _, rest = capsys.readouterr().out.partition("# Follow-ups\n")
+        assert "- P-1 (pending) Ask" in agenda and "FU-" not in agenda
+        assert [line for line in rest.splitlines() if line.startswith("- FU-")] == ["- FU-1 Split the archive"]
+    _, data = json_of(task, capsys)
+    assert data["follow_ups"] == [
+        {"id": "FU-1", "text": "Split the archive", "refs": ["D-01"], "status": "open", "closed": None}]
+    write(task, "follow-ups.yaml", ended)
+    run(task)
+    assert "# Follow-ups" not in capsys.readouterr().out
+
+
 README = """\
 ---
 id: metrics-base-image
@@ -587,7 +604,7 @@ def test_json_output_has_every_key_and_same_exit(task, capsys):
     rc, data = json_of(task, capsys)
     assert rc == 0
     assert set(data) == {"task", "step", "items", "requirements", "features", "roadmap",
-                         "spikes", "agenda", "warnings", "failures", "target"}
+                         "spikes", "agenda", "follow_ups", "warnings", "failures", "target"}
     assert data["items"][0]["id"] == "AC-1" and data["items"][0]["status"] == "decided"
     assert req_of(data, "AC-1.1")["status"] == "decided"
     write(task, "acs.yaml", ACS.replace("      status: decided\n", ""))
@@ -927,6 +944,36 @@ def test_your_turn_by_step(task):
     # consolidate and plan: always the user's
     write(task, "context/now.md", CONTEXT)
     assert step_of(task)["step"] == "consolidate" and turn_of(task) is True
+
+
+def test_an_open_follow_up_holds_nothing(task):
+    refs = FOLLOW_UP.replace("[D-01]", "[D-02, AC-1.1, AC-1, V-01, F1.1-template]")
+
+    def seen():
+        out = [full_step(task)]
+        for gate in (("plan",), ("pr",), ("spec", "F1.1-template")):
+            t = loaded(task)
+            t.gate(*gate)
+            out.append((t.warnings, t.failures))
+        return out
+
+    def same_with_a_follow_up():
+        (task / "follow-ups.yaml").unlink(missing_ok=True)
+        before = seen()
+        write(task, "follow-ups.yaml", refs)
+        assert seen() == before
+        return before[0]["step"]
+
+    write(task, "decisions/D-02-name.yaml", D02)
+    write(task, "acs.yaml", DECIDING)
+    stamp(task)
+    assert same_with_a_follow_up() == "decide"
+    write(task, "decisions/D-02-name.yaml", D02.replace("status: open", "status: dropped"))
+    write(task, "acs.yaml", ACS)
+    at_build(task)
+    assert same_with_a_follow_up() == "build"
+    at_done(task)
+    assert same_with_a_follow_up() == "close"
 
 
 def test_failure_makes_it_your_turn(task):

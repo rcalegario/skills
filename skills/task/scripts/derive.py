@@ -24,9 +24,9 @@ ORDER = ["discovery", "deciding", "decided", "built", "concluded"]
 NO_ACTIVE_ROOT = "no active root"
 
 
-def open_pending(pending):
-    """The entries of pending.yaml still open."""
-    return [p for p in pending if isinstance(p, dict) and p.get("status") == "open"]
+def open_entries(entries):
+    """The entries of pending.yaml or follow-ups.yaml still open."""
+    return [e for e in entries if isinstance(e, dict) and e.get("status") == "open"]
 
 
 def root_ids(req):
@@ -248,7 +248,7 @@ class Derived:
                     agenda.setdefault(str(who), []).append({
                         "kind": "decision", "id": d, "status": dec["status"], "title": dec.get("title"),
                         "awaits": self.spikes_of(d)})
-        for p in open_pending(self.pending):
+        for p in open_entries(self.pending):
             for who in as_list(p.get("with")) or ["(nobody named)"]:
                 agenda.setdefault(str(who), []).append({
                     "kind": "pending", "id": p.get("id"), "status": "open", "title": p.get("action"),
