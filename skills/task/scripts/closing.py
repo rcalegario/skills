@@ -21,6 +21,7 @@ from lib import yamlio
 HERE = os.path.dirname(os.path.realpath(__file__))
 archive = modules.load(os.path.join(HERE, "archive.py"), "task_archive")
 commands = modules.load(os.path.join(HERE, "commands.py"), "task_commands")  # cmd_close, shared with task.py close
+derive = modules.load(os.path.join(HERE, "derive.py"), "task_derive")  # open_entries
 task_record = modules.load(os.path.join(HERE, "record.py"), "task_record")  # slug, shared with task.py --commit
 
 TIMELINE_TYPES = commands.TIMELINE_TYPES
@@ -30,7 +31,6 @@ TYPE_ALIASES = {"created": "start", "decided": "decision", "decide": "decision",
                 "validation-run": "validation", "reviewed": "review"}
 TODO = "TODO"
 MAX_SENTENCE = 120
-REF_RE = re.compile(r"\b(?:[DVPJ]-\d+|AC-\d+(?:\.\d+)*)\b")
 ARCHIVE_FILES = ("manifest.yaml", "files.zip")
 RESTORE_RE = re.compile(r"^- \*\*restore:\*\* ([0-9a-f]{4,40})$")
 
@@ -40,6 +40,7 @@ class TaskView(Protocol):
     root: str
     journal: list
     pending: list
+    follow_ups: list
     features: dict
 
     def readme(self) -> dict: ...
@@ -135,18 +136,6 @@ def record(task: TaskView, today: datetime.date, restore: str, closed_rel: str) 
     return "\n".join(lines)
 
 
-def open_pending(task: TaskView) -> list[dict]:
-    return [p for p in task.pending if isinstance(p, dict) and p.get("status") == "open"]
-
-
-def follow_up_rows(texts: list[str]) -> list[dict]:
-    rows = []
-    for n, text in enumerate(texts, 1):
-        refs = list(dict.fromkeys(REF_RE.findall(text)))
-        rows.append({"id": f"FU-{n}", "text": text, "refs": refs, "status": "open", "closed": None})
-    return rows
-
-
 def dump(path: str, data: object) -> None:
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         yaml.safe_dump(data, f, sort_keys=False, allow_unicode=True, default_flow_style=None, width=1000)
@@ -157,8 +146,8 @@ def missing(closed: str, names: tuple[str, ...]) -> list[str]:
     return [os.path.join(closed, n) for n in names if not os.path.isfile(os.path.join(closed, n))]
 
 
-def write(task: TaskView, follow_ups: list[str]) -> list[str]:
-    """Write closed.md, pending.yaml (the open P-n), follow-ups.yaml and a copy of judge.yaml, when there is
+def write(task: TaskView) -> list[str]:
+    """Write closed.md, pending.yaml (the open P-n), follow-ups.yaml (the open FU-n) and a copy of judge.yaml, when there is
     one, into the task's closed folder; return the paths written. Raises Refused."""
     root = task.root
     closed = archive.closed_folder(root)
@@ -173,8 +162,8 @@ def write(task: TaskView, follow_ups: list[str]) -> list[str]:
     with open(target, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     pending, later = os.path.join(closed, "pending.yaml"), os.path.join(closed, "follow-ups.yaml")
-    dump(pending, open_pending(task))
-    dump(later, follow_up_rows(follow_ups))
+    dump(pending, derive.open_entries(task.pending))
+    dump(later, derive.open_entries(task.follow_ups))
     written = [target, pending, later]
     verdicts = os.path.join(root, "judge.yaml")
     if os.path.isfile(verdicts):

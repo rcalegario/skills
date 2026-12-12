@@ -608,21 +608,43 @@ def test_write_pending_copies_open_items(archived, capsys):
     assert (closed / "pending.yaml").read_text(encoding="utf-8") == "[]\n"
 
 
-def test_write_follow_ups(archived, capsys):
-    root, _ = archived
-    assert write_record(root, "--follow-up", "Run V-05 on a real task, see D-02 and V-05",
-                        "--follow-up", "Ask P-1 again (AC-3.1, J-012); not D-2x") == 0
-    assert closed_yaml(root, "follow-ups.yaml") == [
-        {"id": "FU-1", "text": "Run V-05 on a real task, see D-02 and V-05", "refs": ["V-05", "D-02"],
-         "status": "open", "closed": None},
-        {"id": "FU-2", "text": "Ask P-1 again (AC-3.1, J-012); not D-2x", "refs": ["P-1", "AC-3.1", "J-012"],
-         "status": "open", "closed": None}]
+OPEN_FOLLOW_UPS = [
+    {"id": "FU-2", "text": "Run it on a real task", "refs": ["V-01", "D-02"], "status": "open", "closed": None},
+    {"id": "FU-5", "text": "Split the archive: one per repo", "refs": [], "status": "open", "closed": None}]
 
 
-def test_write_without_follow_ups(archived, capsys):
+def test_write_carries_the_open_follow_ups(archived):
     root, _ = archived
+    ended = [{"id": "FU-1", "text": "Done", "refs": [], "status": "done", "closed": "2026-11-22"},
+             {"id": "FU-3", "text": "Gone", "refs": [], "status": "dropped", "closed": "2026-11-22"}]
+    rows = [ended[0], OPEN_FOLLOW_UPS[0], ended[1], OPEN_FOLLOW_UPS[1]]
+    write(root, "follow-ups.yaml", yaml.safe_dump(rows, sort_keys=False))
+    git(root, "commit", "-qam", "follow-ups")
+    assert write_record(root) == 0
+    assert closed_yaml(root, "follow-ups.yaml") == OPEN_FOLLOW_UPS
+
+
+def test_write_without_an_open_follow_up(archived):
+    root, _ = archived
+    (root / "follow-ups.yaml").unlink()
+    git(root, "commit", "-qam", "no follow-ups.yaml")
     assert write_record(root) == 0
     assert (closed_dir(root) / "follow-ups.yaml").read_text(encoding="utf-8") == "[]\n"
+
+
+def test_write_takes_no_follow_up_option(archived, capsys):
+    root, _ = archived
+    with pytest.raises(SystemExit) as exc:
+        write_record(root, "--follow-up", "Split the archive")
+    assert exc.value.code == 2 and "--follow-up" in capsys.readouterr().err
+    assert not (closed_dir(root) / "closed.md").exists()
+
+
+def test_no_text_names_the_follow_up_option():
+    skill = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    texts = [os.path.join(folder, f) for folder, _, files in os.walk(skill) for f in files if f.endswith(".md")]
+    assert texts and "--follow-up" not in close_cli.__doc__
+    assert [t for t in texts if "--follow-up" in open(t, encoding="utf-8").read()] == []
 
 
 def test_write_copies_judge_yaml(archived, capsys):

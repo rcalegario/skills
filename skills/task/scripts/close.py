@@ -6,7 +6,7 @@ Usage:
     python close.py [task-dir] retro
     python close.py [task-dir] preview [--exclude GLOB]...
     python close.py [task-dir] archive [--exclude GLOB]...
-    python close.py [task-dir] write [--follow-up TEXT]...
+    python close.py [task-dir] write
     python close.py [task-dir] remove
     python close.py <closed-dir> restore
     python close.py [--home DIR] --open-items
@@ -32,7 +32,7 @@ files.zip.part, and manifest.yaml mapping every path to its entry; an existing f
 
 `write`, after archive and on a committed task folder, writes ../closed/<task>/closed.md: the header from the
 README and the features, the timeline from the journal, TODO under Summary and Lessons, and the restore command; pending.yaml with the open P-n; follow-ups.yaml
-with one FU-n per --follow-up; and a copy of judge.yaml when the task has one, for later retros.
+with the open FU-n, ids unchanged; and a copy of judge.yaml when the task has one, for later retros.
 
 `remove`, once closed.md has no TODO line, the closed folder is committed and files.zip holds every manifest
 entry with its sha256, runs git rm -r on the task folder, deletes what is left of it and commits the removal.
@@ -138,8 +138,8 @@ def print_lines(lines_of: Callable[[], list[str]]) -> int:
     return 0
 
 
-def cmd_write(root: str, args: argparse.Namespace) -> int:
-    return print_lines(lambda: closing.write(status.Task(root), args.follow_up))
+def cmd_write(root: str, _args: argparse.Namespace) -> int:
+    return print_lines(lambda: closing.write(status.Task(root)))
 
 
 def cmd_remove(root: str, _args: argparse.Namespace) -> int:
@@ -181,8 +181,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ("preview", "archive"):
         sub.add_parser(name).add_argument("--exclude", action="append", default=[], metavar="GLOB",
                                           help="drop the files whose task-relative path matches (repeatable)")
-    sub.add_parser("write").add_argument("--follow-up", action="append", default=[], metavar="TEXT",
-                                         help="a follow-up for follow-ups.yaml (repeatable)")
+    sub.add_parser("write")
     sub.add_parser("remove")
     sub.add_parser("restore", help="the folder argument is the closed folder, closed/<task>")
     return ap

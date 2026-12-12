@@ -1406,10 +1406,19 @@ def test_close_step_runs_the_retro_before_the_preview():
     assert numbered.index("close.py <task> check") < retro < numbered.index("close.py <task> preview")
     step = numbered[numbered.rindex("\n", 0, retro):numbered.index("\n", retro)]
     for needed in ("no judged stops", "its source", "**plan** stop", "names no judge category",
-                   "task.py <task> autonomy --stop <category> --mode <mode>", "--follow-up", "`JV`"):
+                   "task.py <task> autonomy --stop <category> --mode <mode>", "task.py <task> new follow-up", "`JV`"):
         assert needed in step, "the retro step of steps/close.md says nothing of %s" % needed
-    write_step = numbered[numbered.index("close.py <task> write"):]
-    assert "rubric rule" in write_step.split("\n", 1)[0], "the write step does not carry the retro's rules"
+
+
+def test_close_step_records_follow_ups_before_write():
+    steps = open(os.path.join(SKILL_DIR, "steps", "close.md"), encoding="utf-8").read()
+    numbered = [s for s in steps.split("\n") if s[:1].isdigit() and ". " in s[:4]]
+    archive = next(s for s in numbered if s.startswith("6. **Archive.**"))
+    assert 0 < archive.index("task.py <task> new follow-up") < archive.index("commit") < archive.index("close.py <task> archive")
+    preview = next(s for s in numbered if s.startswith("4. **Preview.**"))
+    assert "open `FU-n`" in preview and "task.py <task> close FU-n" in preview
+    write_step = next(s for s in numbered if s.startswith("7. **Write.**"))
+    assert "open `FU-n`" in write_step and "ids" in write_step
 
 
 def test_close_steps_write_before_remove():
