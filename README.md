@@ -18,6 +18,14 @@ Helpers that work with the skills but are not skills themselves, in `tools/<name
 |---|---|
 | `task-dashboard` | Local read-only web page of every `/task` folder in the home, refreshed as the files change |
 
+## Output styles
+
+Claude Code [output styles](https://code.claude.com/docs/en/output-styles) in `output-styles/`, linked by SETUP step 2.
+
+| Style | What it does |
+|---|---|
+| `adhd` | Replies a reader acts on in one read: answer first, state restated, things named in words before ids. Adapted from [ayghri/i-have-adhd](https://github.com/ayghri/i-have-adhd) `skills/i-have-adhd` (`a4335cffce36`, MIT) |
+
 ## Install
 
 ```sh
