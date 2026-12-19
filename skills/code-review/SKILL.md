@@ -8,10 +8,10 @@ Review of the diff between `HEAD` and a fixed point the user supplies. Each **re
 ## Call
 
 ```
-/code-review [--reviews <list>] [--goal "<sentence>"] <fixed-point> [--feature <folder> --root <root> --specs <specs>]
+/code-review [--reviews <list>] [--pr <file>] [--goal "<sentence>"] <fixed-point> [--feature <folder> --root <root> --specs <specs>]
 ```
 
-`--goal` is one sentence of what the change delivers and for whom. It is an input like the spec: only a review whose **Needs** asks for it uses it, and the others never see it.
+`--pr` is the PR the change will open: a Markdown file with the title on its first line and the body below it. `--goal` is one sentence of what the change delivers and for whom. Both are inputs like the spec: only a review whose **Needs** asks for one uses it, and the others never see it.
 
 `--reviews` takes a comma-separated list of review names (`--reviews standards`, `--reviews spec,standards`); without it the list is `spec,standards`. The known reviews are the files in `reviews/` (`reviews/<name>.md`). When the list names a review with no file there, stop before any other step with one line: "Review stopped: unknown review `<name>` (known: <files in reviews/, without `.md`, comma-separated>)." No sub-agent starts.
 
@@ -42,7 +42,7 @@ Run each listed review's **Needs** lookup, as its file describes it. When two re
 
 ### 4. Spawn the reviews in parallel
 
-Issue the remaining sub-agent calls together, each with the `model` its file names and `subagent_type: code-reviewer`, and wait for all. That agent (`agents/code-reviewer.md`, linked by the repo's `SETUP.md`) gives each reviewer only Bash, Read, Grep and Glob, without the other tools and the skill listing; Bash can write, so only its prompt keeps a reviewer from editing. When the calls fail because the agent type `code-reviewer` is not found (today: `Agent type 'code-reviewer' not found`), issue them again without `subagent_type`, and end the report with one line: "Reviewers ran on the default agent: code-reviewer is not installed (SETUP.md)." Each gets the diff command, the commit list, what its file's **Gets** line names and its file's **Brief**, and answers one line per finding in the format of `reference/findings.md` (pasted into its prompt), with the line number of the file as it stands at `HEAD`. It gets nothing else: a spec, a goal or an earlier finding reaches only a review whose **Gets** names it.
+Issue the remaining sub-agent calls together, each with the `model` its file names and `subagent_type: code-reviewer`, and wait for all. That agent (`agents/code-reviewer.md`, linked by the repo's `SETUP.md`) gives each reviewer only Bash, Read, Grep and Glob, without the other tools and the skill listing; Bash can write, so only its prompt keeps a reviewer from editing. When the calls fail because the agent type `code-reviewer` is not found (today: `Agent type 'code-reviewer' not found`), issue them again without `subagent_type`, and end the report with one line: "Reviewers ran on the default agent: code-reviewer is not installed (SETUP.md)." Each gets the diff command, the commit list, what its file's **Gets** line names and its file's **Brief**, and answers one line per finding in the format of `reference/findings.md` (pasted into its prompt), with the line number of the file as it stands at `HEAD`. It gets nothing else: a PR, a spec, a goal or an earlier finding reaches only a review whose **Gets** names it.
 
 ### 5. Aggregate
 
