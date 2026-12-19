@@ -92,7 +92,7 @@ def test_check_names_a_clone_that_is_gone(tmp_path, monkeypatch, capsys):
     assert check(root) == 1
     assert open_lines(capsys.readouterr().out) == [
         "OPEN: app: clone %s is gone, so its merge cannot be checked; "
-        "clone it again, or abandon the task if the project ended" % (tmp_path / "o-app")]
+        "clone it again, or abandon the task if the project ended" % (tmp_path / "o-app").as_posix()]
 
 
 def test_check_open_decision(tmp_path, monkeypatch, capsys):
@@ -133,6 +133,27 @@ def test_check_abandoned_skips_the_merge(tmp_path, monkeypatch, capsys):
     today = datetime.date.today()
     lines = close_cli.closing.header(close_cli.status.Task(str(root)), today, "abc1234")
     assert "- **abandoned:** %s · Costs more than it saves." % today in lines
+
+
+PR_FEATURE = "id: final-pr\ntitle: Final PR\nsize: S\nstatus: %s\nkind: pr\nrepo: skills\npr: " + PR % 1 + "\n"
+
+
+def test_check_names_an_open_pr_feature(tmp_path, monkeypatch, capsys):
+    root, _ = closable(tmp_path, monkeypatch)
+    write(root, ".specs/features/final-pr/feature.yaml", PR_FEATURE % "approved")
+    capsys.readouterr()
+    assert check(root) == 1
+    assert open_lines(capsys.readouterr().out) == ["OPEN: final-pr: PR feature is open"]
+    write(root, ".specs/features/final-pr/feature.yaml", PR_FEATURE % "done")
+    assert check(root) == 0
+
+
+def test_check_abandoned_skips_an_open_pr_feature(tmp_path, monkeypatch, capsys):
+    root, _ = closable(tmp_path, monkeypatch)
+    write(root, ".specs/features/final-pr/feature.yaml", PR_FEATURE % "approved")
+    assert task_run(root, "abandon", "--why", "Costs more than it saves.") == 0
+    capsys.readouterr()
+    assert check(root) == 0, capsys.readouterr().out
 
 
 def test_check_status_failures(tmp_path, monkeypatch, capsys):

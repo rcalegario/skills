@@ -143,6 +143,16 @@ def test_pr_open_rubric_checks_a_milestone_diff() -> None:
     assert any("no `mergeable_alone` reason" in r and "`doubt`" in r for r in rules)
 
 
+def test_findings_rubric_escalates_an_unproven_wontfix() -> None:
+    rules = [r.split("Source:")[0] for r in rules_by_category()["findings"]]
+    proof = [r for r in rules if "independent" in r and "cannot occur" in r]
+    assert len(proof) == 1
+    assert all(w in proof[0] for w in ("`wontfix`", "`blocker`", "`should-fix`", "`file:line`", "unlikely",
+                                       "out of scope", "`low` confidence", "`doubt`", "`R-n`"))
+    severity = next(r for r in rules if "severity rule" in r)
+    assert "except" in severity and "independent" in severity
+
+
 def test_feedback_rubric_passes_push_and_replies() -> None:
     rules = rules_by_category()["feedback"]
     assert any("plain push" in r and "replies" in r and "not `irreversible`" in r for r in rules)

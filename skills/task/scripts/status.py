@@ -238,7 +238,7 @@ class Task:
             story = task_model.story(feat)
             features.append({"id": name, "roadmap": None if feat.get("roadmap") is None else str(feat["roadmap"]),
                              "title": feat.get("title"), "status": feat.get("status"), "size": feat.get("size"),
-                             "repo": feat.get("repo"), "pr": feat.get("pr"),
+                             "repo": feat.get("repo"), "pr": feat.get("pr"), "kind": feat.get("kind"),
                              "decisions": as_list(story.get("decisions")), "validations": as_list(story.get("validations"))})
         spikes = [{"id": v, "status": val.get("status"), "where": val.get("where"),
                    "decides": as_list(val.get("decides")), "blocks": self.blocked_features(val)}

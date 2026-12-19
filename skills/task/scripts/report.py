@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", ".."))
 from lib import modules  # noqa: E402
 
 task_route = modules.load(os.path.join(HERE, "route.py"), "task_route")
+task_step = modules.load(os.path.join(HERE, "step.py"), "task_step")
 
 
 def agenda_lines(agenda):
@@ -44,6 +45,9 @@ def render_compact(state):
     """Step, one summary line, the open requirements grouped by status and Missing, the open features,
     then spikes, agenda and follow-ups without blank lines."""
     out = [step_line(state["step"]), "", summary_line(state)]
+    prs = ["%s (%s)" % (f["id"], f["status"]) for f in state["features"] if task_step.pr_feature(f)]
+    if prs:
+        out.append("PRs: " + ", ".join(prs))
     lines = open_lines(state)
     if lines:
         out += ["# Open"] + lines
@@ -62,7 +66,7 @@ def step_line(step):
 def summary_line(state):
     """Items and requirements concluded, and features done, out of each total; no Features without features."""
     items = [i for i in state["items"] if i["status"] != "dropped"]
-    reqs, feats = state["requirements"], state["features"]
+    reqs, feats = state["requirements"], [f for f in state["features"] if not task_step.pr_feature(f)]
     parts = ["Items %d/%d concluded" % (sum(i["status"] == "concluded" for i in items), len(items)),
              "Requirements %d/%d concluded" % (sum(r["status"] == "concluded" for r in reqs), len(reqs))]
     if feats:
@@ -79,7 +83,8 @@ def open_lines(state):
             groups.setdefault((req["status"], missing), []).append(req["id"])
     lines = ["- %s (%s)%s" % (", ".join(ids), st, ": " + missing if missing else "")
              for (st, missing), ids in groups.items()]
-    return lines + ["- %s (%s)" % (f["id"], f["status"]) for f in state["features"] if f["status"] != "done"]
+    return lines + ["- %s (%s)" % (f["id"], f["status"]) for f in state["features"]
+                    if f["status"] != "done" and not task_step.pr_feature(f)]
 
 
 def warning_lines(warnings):

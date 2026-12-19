@@ -2,7 +2,7 @@
 
 For maintainers: what the `task` scripts do on their own. Agents follow `../reference/format.md`; this file explains the behaviour behind it.
 
-The `/task` step comes from the folder: `status.py` prints it on its first line (`Step: <step> - <reason> · read <file>`, and for `build` `, then /flow <file>`) and in `--json`, whose `read` and `flow` hold the two files (`STEP_FILES` and `FLOW_FILES` in `step.py`; `flow` is `null` outside `build`). The first rule that holds wins:
+The `/task` step comes from the folder: `status.py` prints it on its first line (`Step: <step> - <reason> · read <file>`, and for `build` `, then /flow <file>`) and in `--json`, whose `read` and `flow` hold the two files (`STEP_FILES` and `FLOW_FILES` in `step.py`; `flow` is `null` outside `build`). The first rule that holds wins. A PR's own feature (`kind: pr`, from `flow.py new --pr-feature`) is in none of them: it holds no `build`, is no `no-pr` blocker and is never the `--next` feature, since it stays open until its PR merges; the report lists it on a `PRs` line of its own, outside `Features n/m done`.
 
 | Step | When |
 |---|---|
@@ -16,11 +16,11 @@ The `/task` step comes from the folder: `status.py` prints it on its first line 
 | `review` | an item not `concluded` and without a `pr_note` |
 | `close` | the README lists repos and none has a `worktree` (finish clears them) |
 | `finish` | the README lists repos and every one has `merged` (a worktree remains) |
-| `pr` | a feature without a `pr` link |
-| `merge` | every feature has a PR and a README repo has no `merged` |
+| `pr` | a feature without a `pr` link, unless its repo has `merge: local` and a `done` PR feature: that merge happened |
+| `merge` | every feature has a PR, or a local merge whose PR feature is `done`, and a README repo has no `merged` |
 | `finish` | otherwise: no README repos (a legacy header) |
 
-`merged` is written by `task.py merged`, which asks `gh` whether each PR is `MERGED` into the repo's `target`, and for a repo none of whose features has a PR (a local merge) asks git whether its branch, or every task commit once the branch is gone, is in its `target` (default `main`); a task with its own `repo` committed to another repository and is not checked. The step reads only the field. A local-merge task goes from `pr` to `finish` once `merged` is recorded; a task whose worktrees are already gone goes to `close` without it, and `close.py check` asks gh and git again before it closes.
+`merged` is written by `task.py merged`, which asks `gh` whether each PR is `MERGED` into the repo's `target`, or, for a PR merged into another branch (a stacked PR), whether GitHub's compare API finds its merge commit in the `target` or, failing that or when the compare cannot be asked, whether its parent's squash carried it there: it merged into the head branch of another PR of the repo's features that counts as merged, by either rule, strictly before that PR merged (a stack squash-merged by hand), and for a repo none of whose features has a PR (a local merge) asks git whether its branch, or every task commit once the branch is gone, is in its `target` (default `main`); a task with its own `repo` committed to another repository and is not checked. It also writes nothing while a PR's own feature of a repo it checks is not `done` (`<feature>: PR feature is open: finish it once its PR merged`): the agent finishes that feature when its PR merges, and `merged` only holds the record until it did. The step reads only the field. A local-merge task goes from `pr` to `finish` once `merged` is recorded, or to `merge` when it stopped after finishing its PR feature and before `merged`; a task whose worktrees are already gone goes to `close` without it, and `close.py check` asks gh and git again before it closes.
 
 `consolidate` is never the answer: the brief holds no task, and `STEP_FILES` lists its file only for `/task <slug> consolidate`, which runs it at any step.
 

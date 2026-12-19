@@ -23,6 +23,7 @@ verdict = modules.load(os.path.join(HERE, "verdict.py"), "task_verdict")
 autonomy = modules.load(os.path.join(HERE, "autonomy.py"), "task_autonomy")
 brief = modules.load(os.path.join(HERE, "brief.py"), "task_brief")
 checks = modules.load(os.path.join(HERE, "checks.py"), "task_checks")
+task_step = modules.load(os.path.join(HERE, "step.py"), "task_step")  # pr_feature()
 
 
 class Refusal(Exception):
@@ -374,28 +375,17 @@ DEFAULT_TARGET = "main"
 def unmerged(repo, features):
     """One line per PR or branch of README `repo` that has not reached its target; [] when it has.
 
-    A repo whose features carry a `pr:` is merged when each PR is MERGED into its target (a stacked PR merged
-    into the previous milestone's branch has not reached it); any other repo is a local merge,
-    merged when its branch is an ancestor of its target, or, once the branch is gone, when every task commit
-    of its features is, and none is recorded counts as not merged. A task that names its own `repo` committed
-    to another repository, so its commit is not checked here."""
+    A repo whose features carry a `pr:` is merged when each PR is MERGED into its target, or into another
+    branch with its merge commit in the target, or carried there by a parent PR's squash (`pr_lines`); any other
+    repo is a local merge, merged when its branch is an ancestor of its target, or, once the branch is gone, when
+    every task commit of its features is, and none is recorded counts as not merged. A task that names its own
+    `repo` committed to another repository, so its commit is not checked here."""
     name = str(repo.get("name"))
     mine = [(f, feat) for f, feat in sorted(features.items()) if feat.get("repo") == name]
     target = str(repo.get("target") or DEFAULT_TARGET)
     with_pr = [(f, feat.get("pr")) for f, feat in mine if feat.get("pr")]
     if with_pr:
-        out = []
-        for feature, url in with_pr:
-            try:
-                pr = ghutil.pr_merge(str(url))
-            except ghutil.GhError as exc:
-                out.append("%s: PR %s could not be read: %s" % (feature, url, exc))
-                continue
-            if pr["state"] != "MERGED":
-                out.append("%s: PR %s is %s" % (feature, url, pr["state"]))
-            elif pr["base"] != target:
-                out.append("%s: PR %s merged into %s, not %s" % (feature, url, pr["base"], target))
-        return out
+        return pr_lines([(feature, str(url)) for feature, url in with_pr], target)
     origin, branch = repo.get("origin"), repo.get("branch")
     if not origin or not branch:
         return ["%s: needs origin and branch in the README to check a local merge" % name]
@@ -415,6 +405,60 @@ def unmerged(repo, features):
             for sha in shas if not gitutil.is_ancestor(origin, sha, target)]
 
 
+def pr_lines(with_pr, target):
+    """One line per (feature, url) pair of `with_pr` whose PR has not reached `target`. A PR merged into
+    another branch, as a stacked PR is, reached it when GitHub finds its merge commit in `target`, or when it
+    merged into the head branch of another of these PRs that reached it, before that PR merged (a stack
+    squash-merged by hand, whose child reaches `target` inside its parent's squash commit), even when the
+    compare on its own merge commit fails."""
+    prs = {}
+    for url in dict.fromkeys(url for _, url in with_pr):
+        try:
+            prs[url] = ghutil.pr_merge(url)
+        except ghutil.GhError as exc:
+            prs[url] = exc
+    lines = {}
+
+    def line(url):
+        if url not in lines:
+            lines[url] = pr_line(url, prs[url], target, carried)
+        return lines[url]
+
+    def carried(pr):
+        # The strict merge order also ends the recursion: each step goes to a PR merged later.
+        return any(isinstance(parent, dict) and parent["state"] == "MERGED" and parent["head"] == pr["base"]
+                   and pr["merged_at"] < parent["merged_at"] and line(url) is None
+                   for url, parent in prs.items())
+
+    return ["%s: %s" % (feature, line(url)) for feature, url in with_pr if line(url)]
+
+
+def pr_line(url, pr, target, carried):
+    """Why PR `pr` at `url` (its pr_merge answer, or the GhError reading it) has not reached `target`, else
+    None; `carried(pr)` tells whether a parent PR's squash carried it there."""
+    if isinstance(pr, ghutil.GhError):
+        return "PR %s could not be read: %s" % (url, pr)
+    if pr["state"] != "MERGED":
+        return "PR %s is %s" % (url, pr["state"])
+    if pr["base"] == target:
+        return None
+    head = "PR %s merged into %s;" % (url, pr["base"])
+    sha = pr["merge_commit"]
+    try:
+        if ghutil.in_branch(ghutil.repo_of(url), sha, target):
+            return None
+        missing = "its commit %s is not in %s and no PR of the task carries it there" % (sha[:7], target)
+    except ghutil.GhError as exc:
+        missing = "whether %s is in %s could not be read: %s" % (sha[:7], target, exc)
+    return None if carried(pr) else "%s %s" % (head, missing)
+
+
+def open_pr_features(features, repo=None):
+    """The PRs' own features not `done`, of README repo `repo`, or of every repo when it is None."""
+    return [f for f, feat in sorted(features.items()) if task_step.pr_feature(feat) and feat.get("status") != "done"
+            and (repo is None or feat.get("repo") == repo)]
+
+
 def cmd_merged(root, a, features):
     """Write `merged: <today>` on every README repo once each one's PRs or branch reached its target.
 
@@ -430,6 +474,8 @@ def cmd_merged(root, a, features):
         return "merged: every repo was already recorded"
     feats = features(root)
     problems = [line for repo in todo for line in unmerged(repo, feats)]
+    problems += ["%s: PR feature is open: finish it once its PR merged" % f
+                 for repo in todo for f in open_pr_features(feats, repo.get("name"))]
     if problems:
         raise Refusal("not merged yet, nothing written:\n" + "\n".join(problems))
     today = yamlio.today()

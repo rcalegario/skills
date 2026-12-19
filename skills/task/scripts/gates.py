@@ -77,6 +77,38 @@ def gate(task, name, feature=None):
             task.fail("gate pr: %s is %s and has no pr_note" % (item.get("id"), st))
         for p in task_derive.open_entries(task.pending):
             task.warnings.append("gate pr: %s is still open" % p.get("id"))
+        step = task.step()
+        if step["step"] == "pr":
+            pr_round(task, step["blockers"])
+
+
+def pr_round(task, blockers):
+    """The pre-PR round of each repo the pr step covers: its one open PR feature (`kind: pr`, not done, no
+    `pr` link yet) holds the independent review, every finding has an outcome and every task is done."""
+    repos = sorted({str(task.features[b["id"]].get("repo")) for b in blockers if b["id"] in task.features})
+    for repo in repos:
+        prs = [name for name, f in task.features.items() if task_step.pr_feature(f) and str(f.get("repo")) == repo
+               and f.get("status") != "done" and not f.get("pr")]
+        if not prs:
+            task.fail("gate pr: %s has no PR feature: create it with flow.py new <name> --pr-feature" % repo)
+        elif len(prs) > 1:
+            task.fail("gate pr: %s has several open PR features: %s" % (repo, ", ".join(prs)))
+        else:
+            settled(task, prs[0])
+
+
+def settled(task, name):
+    review = task.model.load(task.path(".specs", "features", name, "review.yaml"), {}) or {}
+    findings = [f for f in as_list(review.get("findings")) if isinstance(f, dict)]
+    if "independent" not in as_list(review.get("axes")) and not any(
+            f.get("source") == "independent-review" for f in findings):
+        task.fail("gate pr: %s has no independent review" % name)
+    for f in findings:
+        if f.get("action") is None:
+            task.fail("gate pr: %s finding %s has no outcome" % (name, f.get("id")))
+    for t in as_list(task.features[name].get("tasks")):
+        if isinstance(t, dict) and t.get("status") != "done":
+            task.fail("gate pr: %s task %s is %s" % (name, t.get("id"), t.get("status")))
 
 
 def pr_notes(task):
