@@ -16,7 +16,7 @@ Every status change, the roadmap approval and the feature skeleton go through th
 
 | When | Command |
 |---|---|
-| A feature is chosen | `new <feature> --title T --size S\|M\|L [--roadmap F1.1] [--test CMD]` (`--test`: the whole-suite command; a `/task` story adds `--repo`, `--decisions`, `--validations`; `--stage-reviews`: a feature that only carries the stage reviews, with no tasks until a finding needs a fix, see `steps/close.md`) |
+| A feature is chosen | `new <feature> --title T --size S\|M\|L [--roadmap F1.1] [--test CMD]` (`--test`: the whole-suite command; a `/task` story adds `--repo`, `--decisions`, `--validations`; `--stage-reviews`: a feature that only carries the stage reviews, with no tasks until a finding needs a fix, see `steps/close.md`; `--pr-feature`: a PR's own feature, kept like a stage-reviews one, with no `--roadmap`) |
 | The user approved the roadmap | `roadmap --approve` |
 | After any hand edit | `check <feature>` |
 | The user approved (M: spec and tasks; L: each in its turn) | `approve <feature> spec`, then for L `approve <feature> tasks`; add `--by judge` when the `task` skill's judge gave the approval |

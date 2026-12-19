@@ -106,6 +106,8 @@ def build_parser():
     new.add_argument("--test", help="the whole-suite command")
     new.add_argument("--stage-reviews", action="store_true",
                      help="a feature that only carries the stage reviews: no tasks until a finding needs a fix")
+    new.add_argument("--pr-feature", action="store_true",
+                     help="a PR's own feature: its review before the PR and its fixes, open until its merge")
     return parser
 
 

@@ -19,10 +19,12 @@ TASK_STATUSES = ("todo", "doing", "verifying", "done")
 STARTED = ("verifying", "done")        # a task whose commit exists
 CHECK_STATUSES = ("pending", "pass", "fail")
 STAGE_REVIEWS = "stage-reviews"   # the kind of a feature that only carries the stage reviews: tasks may be empty
+PR = "pr"                         # the kind of a PR's own feature: its review, its fixes, open until its merge
+KINDS = (STAGE_REVIEWS, PR)       # the kinds that carry reviews only, with no tasks until a finding needs a fix
 
 
-def stage_reviews(data):
-    return data.get("kind") == STAGE_REVIEWS
+def reviews_only(data):
+    return data.get("kind") in KINDS
 MAX_TASKS = 8
 
 
@@ -78,8 +80,8 @@ def validate(data, root, specs=None, folder=None):
     status = data.get("status")
     if status not in STATUSES:
         err("'status' must be one of %s" % ", ".join(STATUSES))
-    if data.get("kind") is not None and not stage_reviews(data):
-        err("'kind' is either absent or %s" % STAGE_REVIEWS)
+    if data.get("kind") is not None and not reviews_only(data):
+        err("'kind' is either absent or one of %s" % ", ".join(KINDS))
 
     approved = data.get("approved") or {}
     if status in STATUSES and status != "draft":
@@ -126,7 +128,7 @@ def validate(data, root, specs=None, folder=None):
         ac_ids.append(ac["id"])
 
     tasks = as_list(data.get("tasks"))
-    if not tasks and status != "draft" and not stage_reviews(data):
+    if not tasks and status != "draft" and not reviews_only(data):
         err("'tasks' is empty")
     if len(tasks) > MAX_TASKS:
         warn("%d tasks (> %d): suggest splitting the feature or escalating" % (len(tasks), MAX_TASKS))
@@ -259,9 +261,9 @@ def finish_blockers(data, folder=None):
         if isinstance(c, dict) and c.get("status") != "pass":
             out.append("check %s is %s" % (c.get("ac"), c.get("status")))
     findings, where = load_review(data, folder)
-    if (data.get("size") in ("M", "L") or stage_reviews(data)) and findings is None:
+    if (data.get("size") in ("M", "L") or reviews_only(data)) and findings is None:
         out.append("%s needs review.yaml (record the review with `finding`, or `finding --none` when it is clean)"
-                   % (STAGE_REVIEWS if stage_reviews(data) else "size %s" % data.get("size")))
+                   % (data.get("kind") if reviews_only(data) else "size %s" % data.get("size")))
     if where == "file":
         for f in findings:
             if isinstance(f, dict) and f.get("action") is None:
