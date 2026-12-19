@@ -14,7 +14,8 @@ Usage:
 
 `check` lists everything still open in the task, one `OPEN:` line each, and exits 1 when there is any:
 a README repo that still has a worktree, a PR or local branch not in its target (asked of gh and git now,
-even when the README records `merged`; not asked of an abandoned task), a decision open or proposed,
+even when the README records `merged`; not asked of an abandoned task), a PR's own feature not done
+(not in an abandoned task either), a decision open or proposed,
 a validation neither passed nor dropped (an item's pr_note does not excuse it), a pending item
 still open (an abandoned task's too), and each failure of the status.py checks. An open follow-up does not hold it.
 Exits 0 when nothing is open, 2 on a folder that is not a task. The folder layout is in ../reference/format.md.
@@ -76,6 +77,7 @@ def still_open(task) -> list[str]:
     if not task.readme().get("abandoned"):
         for repo in repos:
             out += commands.unmerged(repo, task.features)
+        out += [f"{f}: PR feature is open" for f in commands.open_pr_features(task.features)]
     out += [f"{d} is {dec.get('status')}" for d, dec in sorted(task.decisions.items())
             if dec.get("status") in OPEN_DECISION]
     out += [f"{v} is {val.get('status')}" for v, val in sorted(task.validations.items())

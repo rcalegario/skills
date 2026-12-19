@@ -10,7 +10,10 @@ size: M                        # S | M | L
 status: draft                  # draft | approved | building | review | done  (changed by the script)
 kind: stage-reviews            # optional, written by `new --stage-reviews`: a feature that only carries the stage
                                # reviews. `new` writes its AC1 and check; `tasks` may stay empty, `review` starts
-                               # from approved, and `finish` needs review.yaml at any size
+                               # from approved, and `finish` needs review.yaml at any size.
+                               # kind: pr, written by `new --pr-feature` (never with --stage-reviews or
+                               # --roadmap): a PR's own feature, kept the same way, with an AC1 that names the
+                               # independent review; `task` finds it by kind and repo
 approved:                      # written by `approve`
   spec: null
   tasks: null

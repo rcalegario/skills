@@ -54,6 +54,7 @@ What each skill is built from. Edit `skills.yaml`, then run `python scripts/skil
 
 - derived from [mattpocock/skills · code-review](https://github.com/mattpocock/skills/tree/5863806dd4e1/skills/engineering/code-review) (MIT, `5863806dd4e1`) - The whole review process, two parallel axes (Standards with a Fowler smell baseline, Spec) reported apart and never reranked; the review file written through flow.py is our addition
 - inspired by [DietrichGebert/ponytail · ponytail-review](https://github.com/DietrichGebert/ponytail/tree/ebd8654c2c62/skills/ponytail-review) (MIT, `ebd8654c2c62`) - The rule no concrete case, no finding
+- inspired by [mattpocock/skills · writing-for-agents](https://github.com/mattpocock/skills/tree/321658273cb1/skills/productivity/writing-for-agents) (MIT, `321658273cb1`) - How the independent brief is written, its questions as leading words in positive wording
 
 ### idea-triage
 

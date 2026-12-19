@@ -759,6 +759,33 @@ def test_stage_reviews_feature_goes_from_new_to_done_without_tasks(repo, capsys)
     assert yaml.safe_load(path.read_text())["status"] == "done"
 
 
+def test_pr_feature_is_approved_reviewed_and_finished_with_no_tasks(repo, capsys):
+    assert run(repo, "new", "final-pr", "--title", "Final PR", "--size", "S", "--pr-feature") == 0
+    path = repo / ".specs" / "features" / "final-pr" / "feature.yaml"
+    d = yaml.safe_load(path.read_text())
+    assert d["kind"] == "pr" and d["tasks"] == []
+    assert [a["id"] for a in d["acceptance"]] == ["AC1"] and [c["ac"] for c in d["checks"]] == ["AC1"]
+    assert d["acceptance"][0]["text"].startswith("WHEN the independent review ran THEN")
+    assert run(repo, "check", "final-pr") == 0
+    assert run(repo, "approve", "final-pr", "spec") == 0
+    assert run(repo, "review", "final-pr") == 0
+    capsys.readouterr()
+    assert run(repo, "finish", "final-pr") == 1
+    assert "pr needs review.yaml" in capsys.readouterr().out
+    assert run(repo, "finding", "final-pr", "--none", "--axes", "independent") == 0
+    assert run(repo, "set", "final-pr", "AC1", "pass") == 0
+    assert run(repo, "finish", "final-pr") == 0
+    assert yaml.safe_load(path.read_text())["status"] == "done"
+
+
+@pytest.mark.parametrize("extra,clash", [(["--stage-reviews"], "--stage-reviews"), (["--roadmap", "F1.1"], "--roadmap")])
+def test_pr_feature_refuses_stage_reviews_and_roadmap(repo, capsys, extra, clash):
+    assert run(repo, "new", "final-pr", "--title", "Final PR", "--size", "S", "--pr-feature", *extra) == 1
+    out = capsys.readouterr().out
+    assert out.count("\n") == 1 and "--pr-feature" in out and clash in out
+    assert not (repo / ".specs" / "features" / "final-pr").exists()
+
+
 def test_a_feature_with_no_tasks_is_still_refused_without_stage_reviews(repo, capsys):
     new_feature_text(repo)
     path = repo / ".specs" / "features" / "F1.1-csv" / "feature.yaml"
@@ -1492,6 +1519,16 @@ def test_flow_stops_name_a_rubric_category():
     assert len(categories) == 7
     stray = {c for found in named.values() for c in found} - set(categories)
     assert not stray, "flow's steps name categories the rubric lacks: %s" % stray
+
+
+def test_close_leaves_independent_to_the_task():
+    close = flow_file("steps", "close.md")
+    stage = close.split("**Stage reviews.**", 1)[1].split("\n4. ", 1)[0]
+    rule = next(line for line in stage.splitlines() if "Inside a `/task` task" in line)
+    assert "no `independent` call" in rule and "the task's pr step" in rule
+    rows = [line for line in stage.splitlines() if line.lstrip().startswith("| ") and "--reviews independent" in line]
+    assert len(rows) == 3 and all("used alone" in row for row in rows)
+    assert "`task` review gives" not in close
 
 
 def test_close_ends_a_task_session_with_the_next_command():

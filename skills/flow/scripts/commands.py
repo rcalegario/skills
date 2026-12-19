@@ -13,7 +13,7 @@ from lib.gitutil import head_sha  # noqa: E402
 from lib.yamledit import edit, set_child, set_top  # noqa: E402
 from roadmap import load_roadmap, roadmap_features, roadmap_path, sync_roadmap  # noqa: E402
 from review import load_review  # noqa: E402
-from feature import STAGE_REVIEWS, STARTED, finish_blockers, frontier, stage_reviews, validate  # noqa: E402
+from feature import PR, STAGE_REVIEWS, STARTED, finish_blockers, frontier, reviews_only, validate  # noqa: E402
 
 
 def cmd_status(path, root, specs):
@@ -122,7 +122,7 @@ def cmd_approve(path, root, specs, step, by="user"):
 def cmd_review(path, root, specs):
     text, data = load_mapping(path)
     # A stage-reviews feature has no task to move it to building: its review starts once approved.
-    starts = ("building", "approved") if stage_reviews(data) else ("building",)
+    starts = ("building", "approved") if reviews_only(data) else ("building",)
     if data.get("status") not in starts:
         print("ERROR: feature status is '%s'; review starts from %s" % (data.get("status"), " or ".join(starts)))
         return 1
@@ -202,7 +202,20 @@ STAGE_REVIEWS_LISTS = {
 }
 
 
+# A PR feature's one criterion: the independent review before the PR, each fix a task covering AC1.
+PR_LISTS = dict(STAGE_REVIEWS_LISTS, acceptance=(
+    "acceptance:\n"
+    "  - id: AC1\n"
+    "    text: WHEN the independent review ran THEN every finding has an outcome and every fix is built\n"))
+KIND_LISTS = {STAGE_REVIEWS: STAGE_REVIEWS_LISTS, PR: PR_LISTS}
+
+
 def cmd_new(specs, args):
+    clash = [flag for flag, given in (("--stage-reviews", args.stage_reviews), ("--roadmap", args.roadmap)) if given]
+    if args.pr_feature and clash:
+        print("ERROR: --pr-feature goes with neither %s: a PR's feature counts for no milestone" % " nor ".join(clash))
+        return 1
+    kind = PR if args.pr_feature else STAGE_REVIEWS if args.stage_reviews else None
     folder = os.path.join(specs, "features", args.feature)
     if os.path.exists(folder):
         print("ERROR: %s already exists" % folder)
@@ -218,8 +231,8 @@ def cmd_new(specs, args):
     if args.repo:
         fields["repo"] = args.repo
     fields.update(size=args.size, status="draft")
-    if args.stage_reviews:
-        fields["kind"] = STAGE_REVIEWS
+    if kind:
+        fields["kind"] = kind
     fields.update(approved={"spec": None, "tasks": None}, base=None)
     if args.test:
         fields["test"] = args.test
@@ -232,7 +245,7 @@ def cmd_new(specs, args):
     for key, example in NEW_EXAMPLES.items():
         line = "%s: []\n" % key
         assert text.count(line) == 1, line
-        filled = STAGE_REVIEWS_LISTS.get(key) if args.stage_reviews else None
+        filled = KIND_LISTS.get(kind, {}).get(key)
         text = text.replace(line, filled or line + example)
     os.makedirs(folder)
     with open(os.path.join(folder, "feature.yaml"), "w", encoding="utf-8", newline="") as fh:

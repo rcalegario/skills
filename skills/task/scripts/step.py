@@ -30,6 +30,16 @@ STEP_FILES = {
 FLOW_FILES = {"build": "steps/build.md"}
 
 
+def pr_feature(feat):
+    """Whether a feature.yaml is a PR's own feature (flow's `kind: pr`), which blocks no step (docs/step.md)."""
+    return feat.get("kind") == "pr"
+
+
+def built(task):
+    """The feature folders that deliver work: every feature.yaml but the PRs' own."""
+    return {name: f for name, f in task.features.items() if not pr_feature(f)}
+
+
 def pr_note(entry):
     """The pr_note of an item or decision, stripped; "" when it has none."""
     return str(entry.get("pr_note") or "").strip()
@@ -103,7 +113,7 @@ def next_command(task, slug):
     links = flow_roadmap.links_of(task.features)
     linked = flow_roadmap.linked_statuses(links)
     started = [rid for rid in task.roadmap if linked.get(rid) not in (None, "done")]
-    started += [name for name, f in task.features.items() if f.get("roadmap") is None and f.get("status") != "done"]
+    started += [name for name, f in built(task).items() if f.get("roadmap") is None and f.get("status") != "done"]
     data = task.model.load(task.path(".specs", "roadmap.yaml"), {}) or {}
     ready = flow_roadmap.ready(data, links) if isinstance(data, dict) else []
     return " ".join(["/task", slug] + (started + ready)[:1])
@@ -162,7 +172,7 @@ def step(task):
         return at("pr", prs, "%s is done and has no PR: %s" % (milestone, ", ".join(b["id"] for b in prs)))
 
     linked = {str(f.get("roadmap")) for f in task.features.values() if f.get("roadmap") is not None}
-    building = [blocker(name, "feature", f.get("status")) for name, f in task.features.items()
+    building = [blocker(name, "feature", f.get("status")) for name, f in built(task).items()
                 if f.get("status") != "done"]
     building += [blocker(rid, "feature", f.get("status") or "planned") for rid, f in task.roadmap.items()
                  if rid not in linked and f.get("status") != "done"]
@@ -182,7 +192,10 @@ def step(task):
         return at("finish", worktrees, "every repo is merged; worktrees remain: %s"
                   % ", ".join(b["id"] for b in worktrees))
 
-    no_pr = [blocker(name, "feature", "no-pr") for name, f in task.features.items() if not f.get("pr")]
+    merged_locally = {str(f.get("repo")) for f in task.features.values() if pr_feature(f) and f.get("status") == "done"
+                      and str(f.get("repo")) in {str(r.get("name")) for r in repos if r.get("merge") == "local"}}
+    no_pr = [blocker(name, "feature", "no-pr") for name, f in built(task).items()
+             if not f.get("pr") and str(f.get("repo")) not in merged_locally]
     if no_pr:
         return at("pr", no_pr, "%s has no PR" % ", ".join(b["id"] for b in no_pr))
 

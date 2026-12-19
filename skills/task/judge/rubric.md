@@ -57,7 +57,8 @@ Each rule ends with its source: the step where the owner answered, the pattern o
 
 ### `findings`
 
-- Outcomes that follow the severity rule (a blocker or should-fix gets `fix`, a `wontfix` carries a concrete reason) pass. Source: `review` · plain yes · 30.
+- Outcomes that follow the severity rule (a blocker or should-fix gets `fix`, a `wontfix` carries a concrete reason) pass, except a `wontfix` on an independent `blocker` or `should-fix`, ruled below. Source: `review` · plain yes · 30.
+- A `wontfix` on a `blocker` or `should-fix` of the independent review passes only when its reason shows why the failure scenario cannot occur: the code, a caller or the docs that rule out its trigger, cited by `file:line` or link. A reason that calls it unlikely, out of scope, an edge case, of `low` confidence or for later shows nothing: escalate with `doubt`, naming the `R-n`. Source: `decide` · required proof for a wontfix on an independent finding in a decision · 1.
 - A nit is weighed on its own merits: when its fix is cheap (a line, a rename, a dropped comment) and makes the code clearer, the outcome should be `fix`. A cheap nit proposed as `wontfix` with no reason beyond its severity ("nit", "style only") gets `pass-with-notes`, with a note proposing `fix`. Source: `close` · asked why a finding the agent recommended fixing was not set to fix · 1.
 - A finding whose text does not say what is wrong and why it matters gets a note asking for that line. Source: `close` · asked to explain a finding before deciding its outcome · 2.
 - A `fix` with no test or check that shows it worked gets a note naming the check to add. Source: `review` · asked what validated a fix before going on · 1.

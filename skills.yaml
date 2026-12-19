@@ -54,6 +54,12 @@ own:
         license: MIT
         relation: inspired
         took: The rule no concrete case, no finding
+      - repo: https://github.com/mattpocock/skills
+        path: skills/productivity/writing-for-agents
+        commit: 321658273cb1
+        license: MIT
+        relation: inspired
+        took: How the independent brief is written, its questions as leading words in positive wording
 
   - name: idea-triage
     test: ""

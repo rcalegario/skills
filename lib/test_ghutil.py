@@ -1,22 +1,67 @@
-"""ghutil reads a pull request's state and base; the fake answers the way gh does."""
+"""ghutil reads a pull request's state, branches and merge commit, and whether a commit is in a branch;
+the fake answers the way gh does."""
 import pytest
 
 from lib import fakegh, ghutil
 
 URL = "https://github.com/o/r/pull/7"
+SHA = "f434d0e1234567890abcdef1234567890abcdef0"
+MERGED_AT = "2026-12-16T10:47:53Z"
 
 
-@pytest.mark.parametrize("state,base", [("MERGED", "main"), ("OPEN", "feat/x-m1"), ("CLOSED", "custom")])
-def test_pr_merge_reads_state_and_base(monkeypatch, state, base):
+@pytest.mark.parametrize("state,base,merge_commit,merged_at", [
+    ("MERGED", "claim-publish", SHA, MERGED_AT), ("OPEN", "feat/x-m1", None, None), ("CLOSED", "custom", None, None)])
+def test_pr_merge_reads_state_base_head_and_merge(monkeypatch, state, base, merge_commit, merged_at):
     fake = fakegh.install(monkeypatch)
-    fake.pr(URL, state, base=base)
-    assert ghutil.pr_merge(URL) == {"state": state, "base": base}
-    assert fake.calls == [["gh", "pr", "view", URL, "--json", "state,baseRefName"]]
+    fake.pr(URL, state, base=base, head="workers", merge_commit=merge_commit, merged_at=merged_at)
+    assert ghutil.pr_merge(URL) == {"state": state, "base": base, "head": "workers",
+                                    "merge_commit": merge_commit, "merged_at": merged_at}
+    assert fake.calls == [["gh", "pr", "view", URL, "--json", "state,baseRefName,headRefName,mergeCommit,mergedAt"]]
 
 
-def test_fake_bases_a_pr_on_main_by_default(monkeypatch):
-    fakegh.install(monkeypatch).pr(URL, "OPEN")
-    assert ghutil.pr_merge(URL)["base"] == "main"
+def test_pr_merge_raises_when_a_merged_pr_has_no_merge_commit(monkeypatch):
+    answer = '{"state": "MERGED", "baseRefName": "main", "headRefName": "x", "mergeCommit": null, "mergedAt": null}'
+    monkeypatch.setattr(ghutil, "gh", lambda *args: (0, answer, ""))
+    with pytest.raises(ghutil.GhError, match="unreadable answer"):
+        ghutil.pr_merge(URL)
+
+
+def test_fake_bases_a_pr_on_main_and_gives_a_merged_one_a_merge_commit(monkeypatch):
+    fake = fakegh.install(monkeypatch)
+    fake.pr(URL, "MERGED")
+    pr = ghutil.pr_merge(URL)
+    assert pr["base"] == "main" and pr["merge_commit"] and pr["merged_at"]
+
+
+@pytest.mark.parametrize("status,inside", [("behind", True), ("identical", True), ("ahead", False),
+                                           ("diverged", False)])
+def test_in_branch_reads_the_compare_status(monkeypatch, status, inside):
+    fake = fakegh.install(monkeypatch)
+    fake.compare("o/r", "main", SHA, status)
+    assert ghutil.in_branch("o/r", SHA, "main") is inside
+    assert fake.calls == [["gh", "api", "repos/o/r/compare/main...%s" % SHA, "--jq", ".status"]]
+
+
+def test_in_branch_raises_when_gh_fails(monkeypatch):
+    fakegh.install(monkeypatch)
+    with pytest.raises(ghutil.GhError, match="HTTP 404"):
+        ghutil.in_branch("o/r", SHA, "main")
+
+
+def test_in_branch_raises_on_an_unknown_status(monkeypatch):
+    monkeypatch.setattr(ghutil, "gh", lambda *args: (0, "sideways", ""))
+    with pytest.raises(ghutil.GhError, match="unreadable answer: sideways"):
+        ghutil.in_branch("o/r", SHA, "main")
+
+
+@pytest.mark.parametrize("url,repo", [(URL, "o/r"), ("https://github.com/acme/app/pull/145/", "acme/app")])
+def test_repo_of_reads_the_pr_url(url, repo):
+    assert ghutil.repo_of(url) == repo
+
+
+def test_repo_of_raises_on_a_url_that_is_no_pr():
+    with pytest.raises(ghutil.GhError, match="not a pull request URL"):
+        ghutil.repo_of("https://github.com/o/r/issues/7")
 
 
 def test_pr_merge_raises_when_gh_cannot_find_it(monkeypatch):

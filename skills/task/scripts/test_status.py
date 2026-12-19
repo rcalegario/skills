@@ -110,6 +110,18 @@ def test_default_report_is_compact(task, capsys):
     assert not any(line.startswith("|") for line in lines)
 
 
+def test_summary_lists_pr_features_apart(task, capsys):
+    write(task, ".specs/features/F1.1-template/feature.yaml", FEATURE.format(status="building"))
+    write(task, ".specs/features/m1-pr/feature.yaml", "id: m1-pr\ntitle: M1 PR\nsize: S\nstatus: review\nkind: pr\n")
+    write(task, ".specs/features/final-pr/feature.yaml",
+          "id: final-pr\ntitle: Final PR\nsize: S\nstatus: approved\nkind: pr\n")
+    run(task)
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[2] == "Items 0/1 concluded · Requirements 0/1 concluded · Features 0/1 done"
+    assert lines[3] == "PRs: final-pr (approved), m1-pr (review)"
+    assert not [line for line in lines if line.startswith("- ") and "-pr" in line]
+
+
 def test_default_report_groups_repeated_warnings(task, capsys):
     for v in ("V-02", "V-03"):
         write(task, "validations/%s-extra.yaml" % v, V01.replace("V-01", v))
@@ -1454,6 +1466,95 @@ def test_next_names_the_first_ready_feature(demo, capsys):
     assert next_of(demo, capsys) == (0, "/task demo F2.1\n")
 
 
+PR_FEATURE = "id: final-pr\ntitle: Final PR\nsize: S\nstatus: {status}\nkind: pr\n"
+PR_NOTE = '  pr_note: |\n    Proven in the E2E.\n  text: "The build'
+
+
+def test_open_pr_feature_holds_no_step_and_no_next(demo, capsys):
+    plan_features(demo, f11="done", f12="done", f21="done")
+    write(demo, ".specs/features/final-pr/feature.yaml", PR_FEATURE.format(status="approved"))
+    assert next_of(demo, capsys) == (0, "/task demo review\n")
+    write(demo, "acs.yaml", ACS.replace('  text: "The build', PR_NOTE))
+    step = loaded(demo).step()
+    assert step["step"] == "pr" and "final-pr" not in [b["id"] for b in step["blockers"]]
+    assert step["blockers"]
+
+
+SETTLED = ("findings:\n  - id: R-1\n    text: t\n    source: independent-review\n    action: fix\n    task: T1\n"
+           "  - id: R-2\n    text: t\n    source: independent-review\n    action: wontfix\n    reason: r\n")
+FIX_TASK = "tasks:\n  - id: T1\n    title: t\n    covers: [AC1]\n    status: {status}\n"
+
+
+def at_pr_step(root, readme=None):
+    """Every feature done in repo skills and every item with a pr_note, so the Step is pr."""
+    plan_features(root, f11="done", f12="done", f21="done", repo="skills")
+    write(root, "acs.yaml", ACS.replace('  text: "The build', PR_NOTE))
+    if readme:
+        write(root, "README.md", readme)
+
+
+def add_pr_feature(root, name="final-pr", status="review", extra="", review=None):
+    write(root, ".specs/features/%s/feature.yaml" % name,
+          "id: %s\ntitle: t\nsize: S\nstatus: %s\nkind: pr\nrepo: skills\n%s" % (name, status, extra))
+    if review is not None:
+        write(root, ".specs/features/%s/review.yaml" % name, review)
+
+
+def gate_pr(root, capsys):
+    capsys.readouterr()
+    code = run(root, "--gate", "pr")
+    return code, capsys.readouterr().out
+
+
+def test_gate_pr_needs_a_pr_feature(demo, capsys):
+    at_pr_step(demo)
+    missing = "gate pr: skills has no PR feature: create it with flow.py new <name> --pr-feature"
+    code, out = gate_pr(demo, capsys)
+    assert code == 1 and missing in out
+    add_pr_feature(demo, "m1-pr", status="done", review="findings: []\naxes: [independent]\n")
+    add_pr_feature(demo, "m2-pr", extra="pr: https://example.org/pr/2\n", review="findings: []\naxes: [independent]\n")
+    code, out = gate_pr(demo, capsys)
+    assert code == 1 and missing in out
+
+
+def test_gate_pr_refuses_several_open_pr_features(demo, capsys):
+    at_pr_step(demo)
+    add_pr_feature(demo, "final-pr", review="findings: []\naxes: [independent]\n")
+    add_pr_feature(demo, "other-pr", review="findings: []\naxes: [independent]\n")
+    code, out = gate_pr(demo, capsys)
+    assert code == 1 and "gate pr: skills has several open PR features: final-pr, other-pr" in out
+
+
+@pytest.mark.parametrize("review", [None, "findings: []\naxes: [spec, standards]\n",
+                                    "findings:\n  - id: R-1\n    text: t\n    source: spec-review\n    action: wontfix\n"
+                                    "    reason: r\n"])
+def test_gate_pr_needs_the_independent_review(demo, capsys, review):
+    at_pr_step(demo)
+    add_pr_feature(demo, review=review)
+    code, out = gate_pr(demo, capsys)
+    assert code == 1 and "gate pr: final-pr has no independent review" in out
+
+
+def test_gate_pr_names_open_findings_and_tasks(demo, capsys):
+    at_pr_step(demo)
+    review = SETTLED.replace("    action: wontfix\n    reason: r\n", "")
+    add_pr_feature(demo, extra=FIX_TASK.format(status="verifying"), review=review)
+    code, out = gate_pr(demo, capsys)
+    assert code == 1
+    assert "gate pr: final-pr finding R-2 has no outcome" in out and "gate pr: final-pr task T1 is verifying" in out
+    assert "R-1" not in out and "no independent review" not in out
+
+
+@pytest.mark.parametrize("local", [False, True])
+def test_gate_pr_passes_a_settled_round_on_a_pr_and_a_local_merge(demo, capsys, local):
+    at_pr_step(demo, LOCAL if local else None)
+    assert loaded(demo).step()["step"] == "pr"
+    add_pr_feature(demo, extra=FIX_TASK.format(status="done"), review=SETTLED)
+    code, out = gate_pr(demo, capsys)
+    assert code == 0, out
+    assert "gate pr" not in out
+
+
 def test_next_names_the_step_when_not_building(demo, capsys):
     assert next_of(demo, capsys) == (0, "/task demo plan\n")
     plan_features(demo, f11="done", f12="done", f21="done")
@@ -1504,6 +1605,13 @@ def test_step_skips_the_milestone_pr_of_a_local_merge_repo(demo):
     write(demo, "README.md", LOCAL.replace("    merge: local\n", ""))
     plan_features(demo, f11="done", f12="done", mergeable=("M1",), repo="skills")
     assert step_of(demo)["step"] == "pr"
+
+
+@pytest.mark.parametrize("readme, step", [(LOCAL, "merge"), (LOCAL.replace("    merge: local\n", ""), "pr")])
+def test_step_resumes_a_local_merge_whose_pr_feature_is_done_at_merge(demo, readme, step):
+    at_pr_step(demo, readme)
+    add_pr_feature(demo, "merge", status="done", review=SETTLED)
+    assert step_of(demo)["step"] == step
 
 
 def test_step_final_pr_lists_only_features_without_a_pr(demo):

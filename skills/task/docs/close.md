@@ -7,13 +7,14 @@ For maintainers: what `scripts/close.py` does on its own, with `scripts/archive.
 | Order | Open when | Line |
 |---|---|---|
 | 1 | a README repo has a `worktree` | `<repo>: worktree <path> remains` |
-| 2 | a PR of a repo's features is not `MERGED`, or is `MERGED` into a base other than the repo's `target` (a stacked PR merged into the previous milestone's branch), or a local-merge repo's branch (or each task commit once the branch is gone, except a task with its own `repo`) is not in its `target` | the line `task.py merged` prints (`commands.unmerged()`) |
-| 3 | a decision is `open` or `proposed` | `D-nn is <status>` |
-| 4 | a validation, spike included, is neither `passed` nor `dropped` | `V-nn is <status>` |
-| 5 | a pending item is `open` | `P-n is open` (`closing.open_pending()`) |
-| 6 | a `status.py` check fails | the failure as `status.py` words it |
+| 2 | a PR of a repo's features is not `MERGED`, or is `MERGED` into a base other than the repo's `target` (a stacked PR) with a merge commit that GitHub's compare API does not find in the `target`, or cannot be asked about, and that no parent PR carries (a stacked PR squash-merged by hand into the head branch of another PR of the repo's features counts when that PR counts, up the chain, and the child merged strictly before it; so a carried PR counts even when the compare on its own merge commit fails), or a local-merge repo's branch (or each task commit once the branch is gone, except a task with its own `repo`) is not in its `target` | the line `task.py merged` prints (`commands.unmerged()`) |
+| 3 | a PR's own feature (`kind: pr`) is not `done` | `<feature>: PR feature is open` (`commands.open_pr_features()`) |
+| 4 | a decision is `open` or `proposed` | `D-nn is <status>` |
+| 5 | a validation, spike included, is neither `passed` nor `dropped` | `V-nn is <status>` |
+| 6 | a pending item is `open` | `P-n is open` (`closing.open_pending()`) |
+| 7 | a `status.py` check fails | the failure as `status.py` words it |
 
-- A task whose README has `abandoned` skips order 2: its work was not meant to reach the target.
+- A task whose README has `abandoned` skips orders 2 and 3: its work was not meant to reach the target, and its PR features stay open on purpose, since abandon records nothing in them.
 - The merge is asked of `gh` and git again on every run, even on a repo whose README records `merged`: the step reads only the field, the close acts on what is true now.
 - An item's `pr_note` does not excuse its validations: they let `review` and the PR through, not the close.
 - An open pending item is something the task still lacks, so it holds the close, in an abandoned task too; `task.py close` or `task.py defer` clears it. An open follow-up does not hold it.

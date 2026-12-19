@@ -32,7 +32,7 @@ The `.md` files (context, `brief.md`, the specs) are for the user to read: where
 | `build` | `steps/plan.md` | each feature with `/flow` BUILD (its `steps/build.md`) |
 | `spike` | `steps/spike.md` | `spike [V-nn]`: run a spike, settle the decision it names |
 | `review` | `steps/review.md` | `review`: close the story's checks and the `/flow` review |
-| `pr` | `steps/pr.md` | `pr`: compose and open the draft PR |
+| `pr` | `steps/pr.md` | `pr`: compose the PR, run its independent review in the PR's own feature, then open the draft PR or merge |
 | `feedback` | `steps/feedback.md` | `feedback`: a round on an open PR's comments, base and CI, at any step after `pr` |
 | `merge` | `steps/finish.md` | `merge`: wait for the PR's merge, or merge the branch into its target; then `task.py merged` |
 | `finish` | `steps/finish.md` | `finish`: after the merge, remove the worktrees and local branches |

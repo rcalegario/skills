@@ -15,11 +15,18 @@ Steps for a fresh clone or a new machine. Each one can run again on a machine al
    for d in ~/Projects/skills/skills/*/; do n=$(basename "$d"); ln -sfn "${d%/}" ~/.claude/skills/"$n"; done
    ```
 
-   Then link the agents the skills ship (run it again after adding a file to a skill's `agents/`):
+   Then link each skill's `agents/` folder as `~/.claude/agents/<skill>`, where Claude Code finds its agents (run it again after adding an `agents/` folder to a skill):
 
    ```sh
    mkdir -p ~/.claude/agents
-   for f in ~/Projects/skills/skills/*/agents/*.md; do ln -sfn "$f" ~/.claude/agents/; done
+   for d in ~/Projects/skills/skills/*/agents/; do n=$(basename "${d%/agents/}"); ln -sfn "${d%/}" ~/.claude/agents/"$n"; done
+   ```
+
+   On Windows, a link to a file needs admin rights, and Git Bash's `ln -s` copies instead: link the folders as junctions from PowerShell:
+
+   ```powershell
+   New-Item -ItemType Directory -Force ~/.claude/agents
+   Get-ChildItem ~/Projects/skills/skills/*/agents -Directory | ForEach-Object { New-Item -ItemType Junction -Force -Path "$HOME/.claude/agents/$($_.Parent.Name)" -Target $_.FullName }
    ```
 
    Then link the output styles (run it again after adding a file to `output-styles/`), restart Claude Code, and pick one with `/output-style <name>`:
@@ -27,6 +34,12 @@ Steps for a fresh clone or a new machine. Each one can run again on a machine al
    ```sh
    mkdir -p ~/.claude/output-styles
    for f in ~/Projects/skills/output-styles/*.md; do ln -sfn "$f" ~/.claude/output-styles/; done
+   ```
+
+   On Windows, link the whole folder as a junction from PowerShell instead (no rerun needed after adding a style):
+
+   ```powershell
+   New-Item -ItemType Junction -Force -Path ~/.claude/output-styles -Target ~/Projects/skills/output-styles
    ```
 
 3. Create the personal settings of `task` and `idea-triage` (gitignored; edit `home` if your home repo is elsewhere):

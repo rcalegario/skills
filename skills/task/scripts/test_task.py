@@ -995,21 +995,148 @@ def test_merged_refuses_open_or_closed_pr(tmp_path, monkeypatch, capsys):
     assert (root / "README.md").read_text(encoding="utf-8") == before
 
 
-@pytest.mark.parametrize("target", [None, "custom"])
-def test_merged_refuses_a_pr_merged_into_another_base(tmp_path, monkeypatch, capsys, target):
+STACKED_SHA = "f434d0e1234567890abcdef1234567890abcdef0"
+
+
+def stacked_folder(tmp_path, monkeypatch, target, status):
+    """A task whose PR 1 merged into the target and PR 2 into feat/x-m1, with GitHub's compare of PR 2's merge
+    commit against the target answering `status` (None: the compare fails)."""
     fakegit.install(monkeypatch)
     gh = fakegh.install(monkeypatch)
     goal = target or "main"
     gh.pr(PR % 1, "MERGED", base=goal)
-    gh.pr(PR % 2, "MERGED", base="feat/x-m1")
+    gh.pr(PR % 2, "MERGED", base="feat/x-m1", merge_commit=STACKED_SHA)
+    if status:
+        gh.compare("o/skills", goal, STACKED_SHA, status)
     extra = {"target": target} if target else {}
-    root = merge_folder(tmp_path, [repo_entry("skills", tmp_path / "o", main="true", **extra)],
+    return merge_folder(tmp_path, [repo_entry("skills", tmp_path / "o", main="true", **extra)],
                         {"F1.1-a": ("skills", PR % 1, []), "F2.1-b": ("skills", PR % 2, [])})
+
+
+@pytest.mark.parametrize("target", [None, "custom"])
+@pytest.mark.parametrize("status", ["behind", "identical"])
+def test_merged_counts_a_stacked_pr_whose_commit_is_in_the_target(tmp_path, monkeypatch, capsys, target, status):
+    root = stacked_folder(tmp_path, monkeypatch, target, status)
+    assert run(root, "merged") == 0, capsys.readouterr().out
+    assert merged_dates(root) == {"skills": datetime.date.today()}
+
+
+@pytest.mark.parametrize("target", [None, "custom"])
+@pytest.mark.parametrize("status", ["ahead", "diverged"])
+def test_merged_refuses_a_stacked_pr_whose_commit_is_not_in_the_target(tmp_path, monkeypatch, capsys, target,
+                                                                        status):
+    root = stacked_folder(tmp_path, monkeypatch, target, status)
     before = (root / "README.md").read_text(encoding="utf-8")
     assert run(root, "merged") == 1
     out = capsys.readouterr().out
-    assert "F2.1-b: PR %s merged into feat/x-m1, not %s" % (PR % 2, goal) in out
+    assert ("F2.1-b: PR %s merged into feat/x-m1; its commit f434d0e is not in %s and no PR of the task carries "
+            "it there" % (PR % 2, target or "main")) in out
     assert "F1.1-a" not in out
+    assert (root / "README.md").read_text(encoding="utf-8") == before
+
+
+def test_merged_refuses_a_stacked_pr_whose_commit_cannot_be_checked(tmp_path, monkeypatch, capsys):
+    root = stacked_folder(tmp_path, monkeypatch, None, None)
+    before = (root / "README.md").read_text(encoding="utf-8")
+    assert run(root, "merged") == 1
+    out = capsys.readouterr().out
+    assert ("F2.1-b: PR %s merged into feat/x-m1; whether f434d0e is in main could not be read: "
+            "gh: Not Found (HTTP 404)" % (PR % 2)) in out
+    assert (root / "README.md").read_text(encoding="utf-8") == before
+
+
+def test_merged_names_every_feature_of_a_shared_open_pr(tmp_path, monkeypatch, capsys):
+    fakegit.install(monkeypatch)
+    fakegh.install(monkeypatch).pr(PR % 1, "OPEN")
+    root = merge_folder(tmp_path, [repo_entry("skills", tmp_path / "o", main="true")],
+                        {"F1.1-a": ("skills", PR % 1, []), "F1.1-a-comments": ("skills", PR % 1, [])})
+    assert run(root, "merged") == 1
+    out = capsys.readouterr().out
+    assert "F1.1-a: PR %s is OPEN" % (PR % 1) in out
+    assert "F1.1-a-comments: PR %s is OPEN" % (PR % 1) in out
+
+
+CHAIN_FEATURES = ["F1.1-a", "F2.1-b", "F3.1-c"]
+
+
+def chain_folder(tmp_path, monkeypatch, prs, target=None):
+    """A task whose PR n+1 is prs[n] = (state or None when gh cannot read it, base, head, merged at hour,
+    compare status of its merge commit against the target or None when the compare fails); a base of "target"
+    is the repo's target. PR n's merge commit is the digit n repeated."""
+    fakegit.install(monkeypatch)
+    gh = fakegh.install(monkeypatch)
+    goal = target or "main"
+    for n, (state, base, head, hour, compare) in enumerate(prs, 1):
+        if state:
+            gh.pr(PR % n, state, base=goal if base == "target" else base, head=head,
+                  merge_commit=str(n) * 40, merged_at="2026-12-16T%02d:00:00Z" % hour)
+        if compare:
+            gh.compare("o/skills", goal, str(n) * 40, compare)
+    extra = {"target": target} if target else {}
+    return merge_folder(tmp_path, [repo_entry("skills", tmp_path / "o", main="true", **extra)],
+                        {CHAIN_FEATURES[n]: ("skills", PR % (n + 1), []) for n in range(len(prs))})
+
+
+def not_in_target(n, base, target="main"):
+    return ("%s: PR %s merged into %s; its commit %s is not in %s and no PR of the task carries it there"
+            % (CHAIN_FEATURES[n - 1], PR % n, base, str(n) * 7, target))
+
+
+@pytest.mark.parametrize("target", [None, "custom"])
+def test_merged_counts_a_stacked_pr_carried_by_its_parent(tmp_path, monkeypatch, capsys, target):
+    root = chain_folder(tmp_path, monkeypatch, [("MERGED", "target", "feat/a", 10, None),
+                                                ("MERGED", "feat/a", "feat/b", 9, "diverged")], target)
+    assert run(root, "merged") == 0, capsys.readouterr().out
+    assert merged_dates(root) == {"skills": datetime.date.today()}
+
+
+def test_merged_counts_a_three_layer_chain(tmp_path, monkeypatch, capsys):
+    root = chain_folder(tmp_path, monkeypatch, [("MERGED", "target", "feat/a", 10, None),
+                                                ("MERGED", "feat/a", "feat/b", 9, "diverged"),
+                                                ("MERGED", "feat/b", "feat/c", 8, "ahead")])
+    assert run(root, "merged") == 0, capsys.readouterr().out
+    assert merged_dates(root) == {"skills": datetime.date.today()}
+
+
+def test_merged_refuses_a_child_merged_after_its_parent(tmp_path, monkeypatch, capsys):
+    root = chain_folder(tmp_path, monkeypatch, [("MERGED", "target", "feat/a", 10, None),
+                                                ("MERGED", "feat/a", "feat/b", 11, "diverged")])
+    before = (root / "README.md").read_text(encoding="utf-8")
+    assert run(root, "merged") == 1
+    out = capsys.readouterr().out
+    assert not_in_target(2, "feat/a") in out
+    assert "F1.1-a" not in out
+    assert (root / "README.md").read_text(encoding="utf-8") == before
+
+
+def test_merged_refuses_a_child_whose_parent_did_not_reach_the_target(tmp_path, monkeypatch, capsys):
+    root = chain_folder(tmp_path, monkeypatch, [("MERGED", "feat/z", "feat/a", 10, "diverged"),
+                                                ("MERGED", "feat/a", "feat/b", 9, "diverged")])
+    before = (root / "README.md").read_text(encoding="utf-8")
+    assert run(root, "merged") == 1
+    out = capsys.readouterr().out
+    assert not_in_target(1, "feat/z") in out
+    assert not_in_target(2, "feat/a") in out
+    assert (root / "README.md").read_text(encoding="utf-8") == before
+
+
+def test_merged_counts_a_carried_child_whose_compare_fails(tmp_path, monkeypatch, capsys):
+    root = chain_folder(tmp_path, monkeypatch, [("MERGED", "target", "feat/a", 10, None),
+                                                ("MERGED", "feat/a", "feat/b", 9, None)])
+    assert run(root, "merged") == 0, capsys.readouterr().out
+    assert merged_dates(root) == {"skills": datetime.date.today()}
+
+
+@pytest.mark.parametrize("parent, line", [(None, "F1.1-a: PR %s could not be read: " % (PR % 1)),
+                                          ("OPEN", "F1.1-a: PR %s is OPEN" % (PR % 1))])
+def test_merged_refuses_a_child_whose_parent_is_unreadable_or_open(tmp_path, monkeypatch, capsys, parent, line):
+    root = chain_folder(tmp_path, monkeypatch, [(parent, "target", "feat/a", 10, None),
+                                                ("MERGED", "feat/a", "feat/b", 9, "diverged")])
+    before = (root / "README.md").read_text(encoding="utf-8")
+    assert run(root, "merged") == 1
+    out = capsys.readouterr().out
+    assert line in out
+    assert not_in_target(2, "feat/a") in out
     assert (root / "README.md").read_text(encoding="utf-8") == before
 
 
@@ -1082,6 +1209,24 @@ def test_merged_defaults_target_to_main(tmp_path, monkeypatch, capsys):
     capsys.readouterr()
     assert run(root, "merged") == 1
     assert "skills: feat/x is not in main" in capsys.readouterr().out
+
+
+def test_merged_refuses_an_open_pr_feature(tmp_path, monkeypatch, capsys):
+    fakegit.install(monkeypatch)
+    gh = fakegh.install(monkeypatch)
+    gh.pr(PR % 1, "MERGED")
+    root = merge_folder(tmp_path, [repo_entry("skills", tmp_path / "o", main="true")],
+                        {"F1.1-a": ("skills", PR % 1, [])})
+    pr_feature = "id: m1-pr\ntitle: M1 PR\nsize: S\nstatus: %s\nkind: pr\nrepo: skills\npr: " + PR % 1 + "\n"
+    write(root, ".specs/features/m1-pr/feature.yaml", pr_feature % "approved")
+    before = (root / "README.md").read_text(encoding="utf-8")
+    capsys.readouterr()
+    assert run(root, "merged") == 1
+    assert "m1-pr: PR feature is open: finish it once its PR merged" in capsys.readouterr().out
+    assert (root / "README.md").read_text(encoding="utf-8") == before
+    write(root, ".specs/features/m1-pr/feature.yaml", pr_feature % "done")
+    assert run(root, "merged") == 0, capsys.readouterr().out
+    assert merged_dates(root) == {"skills": datetime.date.today()}
 
 
 def test_abandon_records_the_reason_and_drops_what_is_open(tmp_path, capsys):
@@ -1202,14 +1347,42 @@ def test_feedback_step_reads_threads_base_and_ci():
         assert read in steps[2], read
 
 
-def test_feedback_step_records_a_round_feature():
+def test_feedback_step_records_the_round_in_the_pr_feature():
+    steps = feedback_steps()
+    record = steps[3]
+    assert "the `kind: pr` feature whose `pr:` is the PR's URL" in record
+    assert "flow.py finding <pr-feature> --text T --source pr-comment --comment-id <id>" in record
+    assert "number at the end of its `url`" in record
+    assert "flow.py finding <pr-feature> --text" in record and "--source ci" in record
+    text = open(os.path.join(SKILL_DIR, "steps", "feedback.md"), encoding="utf-8").read()
+    assert "pr<n>-comments" not in text and "--stage-reviews" not in text and "<round>" not in text
+    triage = steps[4]
+    assert "**review** format" in triage and "`finding <pr-feature> R-n --action fix --task T<n>`" in triage
+    assert "`<pr-feature>`'s `feature.yaml`" in triage and "covering its `AC1`" in triage
+
+
+def test_feedback_step_gives_a_pr_without_one_its_feature():
     record = feedback_steps()[3]
-    assert "flow.py new <F-id>-pr<n>-comments" in record and "--stage-reviews" in record
-    assert "`<F-id>-pr<n>-comments-2`" in record
-    assert "--source pr-comment --comment-id <id>" in record and "number at the end of its `url`" in record
-    assert "--source ci" in record
-    triage = feedback_steps()[4]
-    assert "**review** format" in triage and "--action fix --task T<n>" in triage
+    rule = record[record.index("has none"):]
+    create = ["flow.py new <name> --title \"<what the PR delivers>\" --size S --repo <repo> --pr-feature",
+              "flow.py approve <name> spec", "flow.py pr <name> --url <url>"]
+    assert all(c in rule for c in create)
+    assert [rule.index(c) for c in create] == sorted(rule.index(c) for c in create)
+    assert "`steps/pr.md`" in rule
+
+
+def test_feedback_step_ends_a_round_without_finishing_the_pr_feature():
+    close = feedback_steps()[8]
+    assert "`flow.py set <pr-feature> AC1 pass`" in close and "every fix task of the round is `verifying`" in close
+    assert "stays open" in close and "`steps/finish.md`" in close
+    assert "flow.py finish" not in close and "flow.py review" not in close
+
+
+def test_feedback_step_asks_on_a_pr_closed_unmerged():
+    watch = feedback_steps()[9]
+    closed = watch[watch.index("`<url>: closed`"):]
+    assert "**question**" in closed and "reopened" in closed and "replaced" in closed and "abandoned" in closed
+    assert "stays open" in closed
 
 
 REPLY_OPENING = "`🤖 *Written by Claude (AI assistant) on behalf of the PR author.*`"
@@ -1228,7 +1401,7 @@ def test_feedback_step_runs_the_round_under_one_judge_stop():
     assert "gh pr comment --body-file" in send
     assert "--force-with-lease" in send and "**outbound**" in send
     assert send.count("**outbound**") == 1 and send.index("--force-with-lease") < send.index("**outbound**")
-    close = next(body for body in steps.values() if "flow.py finish <round>" in body)
+    close = next(body for body in steps.values() if "flow.py set <pr-feature> AC1 pass" in body)
     assert "journal" in close and "--commit" in close
 
 
@@ -1239,9 +1412,8 @@ def test_feedback_step_asks_escalated_findings_last():
     assert "keep no outcome" in triage
     escalated = steps[7]
     assert "**question**" in escalated and "same round" in escalated
-    assert "their triage (step 4)" in escalated and "`finding <round> R-n --action ...`" in escalated
+    assert "their triage (step 4)" in escalated and "`finding <pr-feature> R-n --action ...`" in escalated
     assert "reply drafts" in escalated and "step 5 on" in escalated
-    assert "flow.py finish <round>" in steps[8]
 
 
 def test_feedback_step_escalate_without_a_finding_goes_to_the_owner():
@@ -1310,6 +1482,26 @@ def test_merge_reads_an_open_pr_before_stopping():
                                       "fetch_comments.py --pr <n>")]
     to_feedback, stop = merge.index("go to `steps/feedback.md`"), merge.index("waits on its reviewer: say so and stop")
     assert max(reads) < to_feedback < stop
+
+
+def test_finish_step_closes_the_pr_feature_before_merged():
+    text = open(os.path.join(SKILL_DIR, "steps", "finish.md"), encoding="utf-8").read()
+    merge = text.split("## merge\n", 1)[1].split("\n## ", 1)[0]
+    close = ["`flow.py review <pr-feature>`", "`flow.py set <pr-feature> AC1 pass`", "`flow.py finish <pr-feature>`"]
+    where = [merge.index(c) for c in close]
+    assert where == sorted(where) and max(where) < merge.index("`task.py <task> merged`")
+    assert "`<url>: merged`" in merge and "the user says" in merge
+    assert "milestone PR merged while the task goes on" in merge
+    watch = feedback_steps()[9]
+    assert "`<url>: merged`" in watch and "`steps/finish.md`" in watch
+
+
+def test_pr_step_finishes_the_merge_feature_before_merged():
+    text = open(os.path.join(SKILL_DIR, "steps", "pr.md"), encoding="utf-8").read()
+    local = text[text.index("A repo that takes no PR"):]
+    close = ["`flow.py review merge`", "`flow.py set merge AC1 pass`", "`flow.py finish merge`"]
+    where = [local.index(c) for c in close]
+    assert where == sorted(where) and max(where) < local.index("`task.py <task> merged`")
 
 
 def test_finish_step_ends_with_the_close_command():
@@ -1535,19 +1727,43 @@ def test_close_steps_write_before_remove():
         assert all(n in text for n in names), "%s leaves out one of %s" % (doc, names)
 
 
-def test_review_step_takes_the_goal_from_the_roadmap():
+def test_review_step_leaves_the_independent_review_to_the_pr_step():
     review = step_text("review")
-    goal = numbered_step(review, 3)
-    assert "`--goal`" in goal and "`vision`" in goal and "`roadmap.yaml`" in goal and "one sentence" in goal
+    close = numbered_step(review, 3)
+    assert "--goal" not in review and "no independent review" in close and "`steps/pr.md` step 3" in close
     branch = numbered_step(review, 4)
-    assert "`--goal`" in branch and "goal sentence of step 3" in branch
-    given = next(line for line in step_text("close", "flow").splitlines() if "The goal sentence is" in line)
-    assert "`task` review gives the roadmap's `vision`" in given
+    assert "`hygiene-review`" in branch and "--stage-reviews" in branch and "independent" not in branch
+    assert "Done when the Step reads `pr`" in review and "Done when `status.py --gate pr`" not in review
+
+
+def test_pr_step_round_reads_instruction_files_from_git_with_exact_case():
+    lookup = skill_text("reviews", "independent.md", skill="code-review").split("## Instruction files")[1]
+    assert "`git ls-tree --name-only HEAD <folder>/`" in lookup and "exact case" in lookup
+    assert "never test a path on disk" in lookup
+
+
+def test_pr_step_sets_the_check_only_after_a_round_with_fixes():
+    settle = numbered_step(step_text("pr"), 3).split("   4. ")[1].split("   5. ")[0]
+    assert settle.index("once every fix task is `verifying`") < settle.index("`flow.py set <name> AC1 pass`")
+    assert "A round with no fix sets nothing" in settle
+
+
+def test_pr_step_runs_the_round_before_the_open_stop():
+    text = step_text("pr")
+    stop = numbered_step(text, 3)
+    order = ["--pr-feature", "`pr.md`", "`/code-review --reviews independent --pr <specs>/features/<name>/pr.md",
+             "findings stop of `/flow` CLOSE step 4", "Update `pr.md`", "`status.py --gate pr`", "judge category `pr-open`",
+             "`--body-file`"]
+    assert all(p in stop for p in order), [p for p in order if p not in stop]
+    assert [stop.index(p) for p in order] == sorted(stop.index(p) for p in order)
+    assert "`flow.py pr <feature> --url U`" in numbered_step(text, 4) and "the PR's own feature" in numbered_step(text, 4)
+    local = text.split("(`merge: local` in the README;", 1)[1]
+    assert "step 3" in local and "`merge`" in local and "`pr.md` as the merge message" in local
+    assert "`task.py <task> merged`" in local and "No `flow.py pr` follows" in local
 
 
 def test_review_and_pr_steps_fall_back_to_the_readme():
-    for text in (numbered_step(step_text("review"), 3), numbered_step(step_text("pr"), 1)):
-        assert "without a roadmap, the README's Problem" in text
+    assert "without a roadmap, the README's Problem" in numbered_step(step_text("pr"), 1)
 
 
 def test_pr_step_collects_the_roadmap_and_the_notes():
