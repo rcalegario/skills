@@ -1,5 +1,6 @@
 """Asking GitHub through the gh CLI."""
 import json
+import re
 import subprocess
 
 
@@ -18,9 +19,41 @@ def gh(*args):
 
 
 def pr_merge(url):
-    """{state, base} of the pull request at `url`: its state (MERGED, OPEN or CLOSED) and the branch it
-    targets. Raises GhError when gh cannot tell."""
-    return _view(url, "state,baseRefName", lambda answer: {"state": answer["state"], "base": answer["baseRefName"]})
+    """{state, base, head, merge_commit, merged_at} of the pull request at `url`: its state (MERGED, OPEN or
+    CLOSED), the branches it targets and comes from, and once merged its merge commit's oid and ISO merge time
+    (None before). Raises GhError when gh cannot tell, or a MERGED one has no merge commit."""
+    return _view(url, "state,baseRefName,headRefName,mergeCommit,mergedAt", _merge)
+
+
+def _merge(answer):
+    merge_commit = (answer["mergeCommit"] or {}).get("oid")
+    if answer["state"] == "MERGED" and not merge_commit:
+        raise KeyError("mergeCommit")
+    return {"state": answer["state"], "base": answer["baseRefName"], "head": answer["headRefName"],
+            "merge_commit": merge_commit, "merged_at": answer["mergedAt"]}
+
+
+PR_URL = re.compile(r"^https://[^/]+/([^/]+/[^/]+)/pull/\d+/?$")
+
+
+def repo_of(url):
+    """The `owner/name` of the pull request at `url`; GhError when `url` is not a pull request URL."""
+    match = PR_URL.match(url)
+    if not match:
+        raise GhError("not a pull request URL: %s" % url)
+    return match.group(1)
+
+
+IN_BRANCH = {"behind": True, "identical": True, "ahead": False, "diverged": False}
+
+
+def in_branch(repo, sha, branch):
+    """Whether commit `sha` of `repo` (owner/name) is in `branch`, from GitHub's compare API, with no clone.
+    Raises GhError when gh fails or answers another status."""
+    status = _run("api", "repos/%s/compare/%s...%s" % (repo, branch, sha), "--jq", ".status")
+    if status not in IN_BRANCH:
+        raise GhError("unreadable answer: %s" % status)
+    return IN_BRANCH[status]
 
 
 FAILED_CHECK = {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
@@ -44,13 +77,19 @@ def _activity(answer):
 
 def _view(url, fields, read):
     """read(answer) of `gh pr view <url> --json <fields>`; GhError when gh fails or the answer does not fit."""
-    code, out, err = gh("pr", "view", url, "--json", fields)
-    if code != 0:
-        raise GhError(err or "gh exited with %d" % code)
+    out = _run("pr", "view", url, "--json", fields)
     try:
         return read(json.loads(out))
     except (ValueError, KeyError, TypeError):
         raise GhError("unreadable answer: %s" % out)
+
+
+def _run(*args):
+    """The stdout of `gh <args>`; GhError when gh fails."""
+    code, out, err = gh(*args)
+    if code != 0:
+        raise GhError(err or "gh exited with %d" % code)
+    return out
 
 
 def _login(item):
